@@ -1,0 +1,6 @@
+plugin:
+  name: 十字準星
+  description: 在遊戲畫面正中央繪製滑鼠穿透的白色十字準星
+settings:
+  enabled: 開啟十字準星
+  size: 調整大小

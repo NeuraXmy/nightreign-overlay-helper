@@ -55,7 +55,7 @@ services.register(AppConfig, store.bind(AppConfig, "app"))
 manager = PluginManager(store, translator, services, EventBus())
 manager.discover()
 expected = {
-    "art_timer", "audio", "capture", "day_timer", "hp_marker", "hud",
+    "art_timer", "audio", "capture", "crosshair", "day_timer", "hp_marker", "hud",
     "input",
     "map_detect",
     "p2p_latency",

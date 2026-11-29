@@ -43,6 +43,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest benchmark/benchmark_hp_production.py -m 
 | `core/` | `test_config.py`、`test_events_services.py`、`test_i18n.py`、`test_plugin_manager.py` | 配置、事件/服务、翻译、插件依赖与生命周期 |
 | `core/`、`plugins/` | `test_images.py`、`test_debug_images.py`、`test_image_resources.py`、`test_unicode_installation.py` | Unicode 路径下图片/模板读写、异步诊断图片与元数据、损坏资源诊断，以及复制安装目录后的插件、字体、ONNX 和截图 DLL 加载 |
 | `plugins/` | `test_capture_backends.py`、`test_infrastructure_plugins.py`、`test_region_preview.py` | 截图后端、输入/HUD/区域服务、区域预览 |
+| `plugins/` | `test_crosshair.py` | 准星设置、游戏画面移动／失效、混合 DPI 中心坐标及透明穿透窗口标志 |
 | `plugins/` | `test_capture_multiscreen.py`、`test_capture_diagnostic.py` | Windows/macOS 四方向副屏、负坐标、混合 DPI、DLL 客户区、标定/预览/地图叠加坐标一致性 |
 | `plugins/` | `test_debuff_timer.py`、`test_debuff_detector.py` | 异常量表固定周期、10 层上限、HUD、生命周期、标定与无损截图增强 |
 | `plugins/` | `test_art_timer.py`、`test_day_timer.py`、`test_rain_timer.py` | 计时插件识别、状态机、快捷键、HUD |

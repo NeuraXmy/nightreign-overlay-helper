@@ -24,6 +24,7 @@ EXPECTED_PLUGINS = {
     "audio",
     "capture",
     "commendation",
+    "crosshair",
     "day_timer",
     "entertainment",
     "debuff_timer",

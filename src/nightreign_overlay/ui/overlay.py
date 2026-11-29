@@ -181,6 +181,8 @@ class OverlayWindow(QWidget):
 
     #: Subclasses that users position directly opt into the temporary drag affordance.
     drag_hint_enabled = False
+    #: Non-interactive markers can require transparency even when other overlays have title bars.
+    always_transparent = False
     position_anchor = "center"
 
     def __init__(
@@ -223,6 +225,10 @@ class OverlayWindow(QWidget):
     # -- public API ---------------------------------------------------------------------------
 
     @property
+    def transparent_mode(self) -> bool:
+        return self.always_transparent or self.manager.transparent_mode
+
+    @property
     def scale_factor(self) -> float:
         return self.config.scale.value / 100
 
@@ -255,7 +261,7 @@ class OverlayWindow(QWidget):
         if not self._requested:
             return False
         # In window mode the overlay can take focus itself, so focus based hiding would make it unreachable.
-        if self.manager.transparent_mode:
+        if self.transparent_mode:
             return self.manager.foreground.display_allowed
         return True
 
@@ -268,7 +274,7 @@ class OverlayWindow(QWidget):
 
     def apply_window_mode(self) -> None:
         """(Re)apply window flags for the current presentation mode and click-through setting."""
-        transparent = self.manager.transparent_mode
+        transparent = self.transparent_mode
         if transparent:
             flags = (
                 Qt.WindowType.FramelessWindowHint
@@ -331,7 +337,7 @@ class OverlayWindow(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
-        if not self.manager.transparent_mode:
+        if not self.transparent_mode:
             painter.fillRect(self.rect(), WINDOW_MODE_BACKGROUND)
         elif (
             self.drag_hint_enabled
@@ -451,7 +457,7 @@ class OverlayWindow(QWidget):
         self.on_scale_changed(self.scale_factor)
 
     def _on_input_mode_changed(self, _mode: str) -> None:
-        if self.manager.transparent_mode:
+        if self.transparent_mode:
             self.apply_window_mode()
 
     def _on_position_changed(self, value: list[int | None] | None) -> None:

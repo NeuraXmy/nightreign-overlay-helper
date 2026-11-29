@@ -1,0 +1,6 @@
+plugin:
+  name: クロスヘア
+  description: ゲーム画面の中央にクリック透過の白いクロスヘアを表示
+settings:
+  enabled: クロスヘアを有効化
+  size: サイズを調整

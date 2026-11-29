@@ -1,0 +1,6 @@
+plugin:
+  name: Crosshair
+  description: Draws a click-through white crosshair at the center of the game area
+settings:
+  enabled: Enable crosshair
+  size: Adjust size
