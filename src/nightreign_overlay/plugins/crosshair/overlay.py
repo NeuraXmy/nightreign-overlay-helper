@@ -34,8 +34,10 @@ class CrosshairOverlay(OverlayWindow):
     ) -> None:
         self._capture = capture
         self._center: QPointF | None = None
-        # Only the switch and size are persistent; position is always derived from the game area.
-        window = OverlayConfig("", {"input_mode": "passthrough"}, lambda *_: None)
+        # Position is always derived from the game area, never saved with the appearance settings.
+        window = OverlayConfig(
+            "", {"input_mode": "passthrough", "opacity": config.opacity.value}, lambda *_: None
+        )
         super().__init__(manager, window, title, QSize(config.size.value, config.size.value))
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self._timer = QTimer(self)
@@ -43,6 +45,7 @@ class CrosshairOverlay(OverlayWindow):
         self._timer.timeout.connect(self._follow_game)
         config.enabled.valueChanged.connect(self._apply_enabled)
         config.size.valueChanged.connect(self._apply_size_option)
+        config.opacity.valueChanged.connect(window.opacity.set)
         self._apply_enabled(config.enabled.value)
 
     def paint_overlay(self, painter: QPainter) -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon
 
+from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.capture.api import CaptureApi
 from nightreign_overlay.plugins.crosshair.config import CrosshairConfig
@@ -44,6 +45,12 @@ class CrosshairPlugin(Plugin):
                 FluentIcon.FIT_PAGE,
                 self.ctx.tr("settings.size"),
                 formatter=lambda size: f"{size} px",
+            ),
+            ConfigRangeCard(
+                self.config.opacity,
+                FluentIcon.TRANSPARENT,
+                tr("overlay_settings.opacity.title"),
+                formatter=lambda value: f"{value}%",
             ),
         )
         return section

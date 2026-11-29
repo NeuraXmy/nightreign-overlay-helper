@@ -17,6 +17,7 @@ from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.plugin import PluginManager
 from nightreign_overlay.plugins.capture.api import CaptureApi
 from nightreign_overlay.plugins.crosshair import overlay as crosshair_overlay
+from nightreign_overlay.plugins.crosshair.config import CrosshairConfig
 from nightreign_overlay.plugins.crosshair.overlay import CrosshairOverlay, _logical_center
 from nightreign_overlay.plugins.crosshair.plugin import CrosshairPlugin
 from nightreign_overlay.ui.components import ConfigRangeCard, ConfigSwitchCard, SettingSection
@@ -71,6 +72,8 @@ def test_crosshair_settings_and_game_area_tracking(
     record = plugins.get("crosshair")
     assert record is not None and isinstance(record.plugin, CrosshairPlugin)
     plugin = record.plugin
+    assert plugin.config.opacity.value == 100
+    plugin.config.opacity.set(75)
     page = SettingsPage(cfg, plugins)
     plugin.on_activate()
     (overlay,) = overlays.windows()
@@ -84,10 +87,13 @@ def test_crosshair_settings_and_game_area_tracking(
         capture_panel = page.contentLayout.itemAt(index - 1).widget()
         assert capture_panel.findChild(QWidget, "captureModeCard") is not None
         enabled = section.findChild(ConfigSwitchCard)
-        size = section.findChild(ConfigRangeCard)
+        sliders = {card.item.key: card for card in section.findChildren(ConfigRangeCard)}
+        size = sliders["size"]
+        opacity = sliders["opacity"]
         assert enabled.titleLabel.text() == "开启十字准星"
         assert size.titleLabel.text() == "调整大小"
-        assert not enabled.contentLabel.text() and not size.contentLabel.text()
+        assert not any(card.contentLabel.text() for card in (enabled, size, opacity))
+        assert opacity.slider.value() == 75
         assert not enabled.switchButton.isChecked()
         assert not overlay.isVisible() and not overlay._timer.isActive()
         assert game_area.queries == 0
@@ -101,6 +107,15 @@ def test_crosshair_settings_and_game_area_tracking(
         assert flags & Qt.WindowType.WindowDoesNotAcceptFocus
         assert flags & Qt.WindowType.FramelessWindowHint
         assert flags & Qt.WindowType.WindowStaysOnTopHint
+        assert overlay.windowOpacity() == pytest.approx(0.75, abs=0.01)
+
+        opacity.slider.setValue(40)
+        assert opacity.valueLabel.text() == "40%"
+        assert overlay.windowOpacity() == pytest.approx(0.4, abs=0.01)
+        assert overlay.isVisible() and overlay.windowFlags() == flags
+        store.flush()
+        saved = ConfigStore(store.path, plugins).bind(CrosshairConfig, "plugins.crosshair")
+        assert saved.opacity.value == 40
 
         size.slider.setValue(40)
         assert overlay.size() == QSize(40, 40)
@@ -124,6 +139,7 @@ def test_crosshair_settings_and_game_area_tracking(
         cfg.overlay_mode.set("window")
         assert overlay.windowFlags() & Qt.WindowType.WindowTransparentForInput
         assert overlay.pos() == QPoint(580, 460)
+        assert overlay.windowOpacity() == pytest.approx(0.4, abs=0.01)
 
         cfg.only_when_game_foreground.set(True)
         assert not overlay.isVisible()
