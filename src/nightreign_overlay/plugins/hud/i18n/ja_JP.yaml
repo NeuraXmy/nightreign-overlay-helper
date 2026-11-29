@@ -6,3 +6,5 @@ settings:
     title: オーバーレイを有効化
   hide_text:
     title: テキストを非表示
+  show_real_time:
+    title: 現在時刻を表示

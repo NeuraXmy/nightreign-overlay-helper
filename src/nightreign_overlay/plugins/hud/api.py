@@ -27,7 +27,9 @@ class HudApi:
 
         Optional widget hooks: ``set_hud_scale(scale: float)`` follows the overlay scale, and
         ``set_hud_text_hidden(hidden: bool)`` follows the shared "hide text" setting (hide text labels,
-        keep progress bars visible). A widget may hide and show itself; the HUD re-fits its size.
+        keep progress bars visible). The primary status widget can implement
+        ``set_hud_time_prefix(prefix: str)`` to prepend local time to its status text (empty when off).
+        A widget may hide and show itself; the HUD re-fits its size.
         """
         raise NotImplementedError
 

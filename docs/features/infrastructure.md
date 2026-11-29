@@ -184,7 +184,8 @@ class HudApi:
 - 继承 `OverlayWindow`。
 - 按 `order` 垂直排列组件。
 - 组件显隐变化时自动重新布局。
-- 组件可实现钩子：`set_hud_scale(scale)`、`set_hud_text_hidden(hidden)`。
+- 组件可实现钩子：`set_hud_scale(scale)`、`set_hud_text_hidden(hidden)`；主状态组件还支持 `set_hud_time_prefix(prefix)`。
+- 通用设置 → 主悬浮窗 → 显示现实时间（默认关闭）：在缩圈计时状态文字前显示本机 `HH:mm` 时间，例如 `23:01 - 等待第一天开始`。隐藏文字时也隐藏该前缀。
 
 ### HudTimerBar
 

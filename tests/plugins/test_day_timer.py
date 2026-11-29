@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QEvent, QPointF, QRect, Qt
+from PyQt6.QtCore import QEvent, QPointF, QRect, Qt, QTime
 from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QWidget
 
@@ -22,12 +22,15 @@ from nightreign_overlay.plugins.day_timer import plugin as day_timer_plugin
 from nightreign_overlay.plugins.day_timer.api import Phase
 from nightreign_overlay.plugins.day_timer.detector import DayDetector
 from nightreign_overlay.plugins.day_timer.plugin import DayTimerPlugin
+from nightreign_overlay.plugins.hud import overlay as hud_overlay
+from nightreign_overlay.plugins.hud.api import HudApi
+from nightreign_overlay.plugins.hud.plugin import HudPlugin
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding, InputDevice
 from nightreign_overlay.plugins.input.plugin import InputPlugin
 from nightreign_overlay.plugins.region import plugin as region_plugin
 from nightreign_overlay.plugins.region.api import RegionApi, RegionTarget
 from nightreign_overlay.plugins.region.plugin import RegionPlugin
-from nightreign_overlay.ui.components import MultiButtonSettingCard
+from nightreign_overlay.ui.components import ConfigSwitchCard, MultiButtonSettingCard
 from nightreign_overlay.ui.overlay import OverlayManager
 from tests.support.paths import PROJECT_ROOT
 
@@ -176,7 +179,8 @@ def test_hud_text_matches_legacy_wording(
     store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
-    plugin._label = label = day_timer_plugin.QLabel()
+    plugin._hud = day_timer_plugin._DayTimerHud(plugin.config.day_period_seconds.value, "")
+    label = plugin._hud.label
     plugin._start_day(1)
     assert label.text() == "DAY I - 4:30 后第一圈开始缩圈"
     clock[0] += 270 + 180 + 1
@@ -192,6 +196,66 @@ def test_hud_text_matches_legacy_wording(
     clock[0] += 65
     plugin._update_timer()
     assert label.text() == "DAY III - 1:05"
+
+
+def test_hud_local_time_switch_updates_waiting_and_active_status(
+    store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plugin, _ = _timer_plugin(store, tmp_path, monkeypatch)
+    ctx = PluginContext("hud", tmp_path, store, Translator("zh_CN"), plugin.ctx.services, EventBus())
+    ctx._translator.load_dir("hud", PROJECT_ROOT / "src/nightreign_overlay/plugins/hud/i18n")
+    backend = _FakeBackend()
+    monitor = GameWindowMonitor(backend, EventBus())
+    manager = OverlayManager(backend, store.bind(AppConfig, "app"), monitor)
+    ctx.services.register(OverlayManager, manager)
+    hud = HudPlugin(ctx)
+    hud.on_load()
+    hud.on_activate()
+    parent = QWidget()
+    try:
+        overlay = hud._overlay
+        assert overlay is not None
+        panel = hud.create_settings_widget(parent)
+        card = next(
+            card for card in panel.findChildren(ConfigSwitchCard) if card.item is hud.config.show_real_time
+        )
+        assert card.titleLabel.text() == "显示现实时间"
+        assert not card.contentLabel.text()
+        plugin._create_hud(ctx.services.require(HudApi))
+        assert plugin._hud is not None
+        label = plugin._hud.label
+        assert label.text() == "等待第一天开始"
+        assert not overlay._clock.isActive()
+
+        now = QTime(23, 1)
+        monkeypatch.setattr(hud_overlay.QTime, "currentTime", lambda: now)
+        card.switchButton.setChecked(True)
+        assert label.text() == "23:01 - 等待第一天开始"
+        assert overlay._clock.isActive()
+        now = QTime(23, 2)
+        overlay._clock.timeout.emit()
+        assert label.text() == "23:02 - 等待第一天开始"
+
+        plugin._start_day(1)
+        assert label.text() == "23:02 - DAY I - 4:30 后第一圈开始缩圈"
+        hud.config.hide_text.set(True)
+        assert label.isHidden()
+        card.switchButton.setChecked(False)
+        assert label.text() == "DAY I - 4:30 后第一圈开始缩圈"
+        assert not overlay._clock.isActive()
+
+        # Recreated widgets get the current prefix even before the next clock tick.
+        hud.config.show_real_time.set(True)
+        plugin.ctx.release()
+        plugin._create_hud(ctx.services.require(HudApi))
+        assert plugin._hud.label.text() == "23:02 - 等待第一天开始"
+    finally:
+        plugin.ctx.release()
+        hud.on_deactivate()
+        ctx.release()
+        parent.deleteLater()
+        manager.deleteLater()
+        monitor.deleteLater()
 
 
 def test_detection_refreshes_banner_start_and_restarts_a_new_expedition(

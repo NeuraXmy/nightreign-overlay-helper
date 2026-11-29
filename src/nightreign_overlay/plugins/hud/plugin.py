@@ -73,7 +73,14 @@ class HudPlugin(Plugin):
             self.ctx.tr("settings.hide_text.title"),
             self.ctx.tr("settings.hide_text.content"),
         )
+        show_real_time_card = ConfigSwitchCard(
+            self.config.show_real_time,
+            FluentIcon.DATE_TIME,
+            self.ctx.tr("settings.show_real_time.title"),
+        )
         panel.addSection(
-            OverlaySettingSection(self.overlay_config, leading_cards=(enabled_card, hide_text_card))
+            OverlaySettingSection(
+                self.overlay_config, leading_cards=(enabled_card, hide_text_card, show_real_time_card)
+            )
         )
         return panel

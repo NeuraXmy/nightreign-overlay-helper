@@ -6,3 +6,5 @@ settings:
     title: 启用悬浮窗
   hide_text:
     title: 隐藏文字
+  show_real_time:
+    title: 显示现实时间

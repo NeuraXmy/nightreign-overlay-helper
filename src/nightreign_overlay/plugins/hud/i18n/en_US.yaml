@@ -6,3 +6,5 @@ settings:
     title: Enable overlay
   hide_text:
     title: Hide text
+  show_real_time:
+    title: Show local time

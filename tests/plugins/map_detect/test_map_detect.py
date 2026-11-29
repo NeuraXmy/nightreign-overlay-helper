@@ -712,9 +712,10 @@ def test_day_timer_start_refresh_rewind_and_hud_readiness(maps):
     day.on_load()
     day.on_activate()
     try:
+        label = day._hud.label
         day._start_day(1)
         assert plugin._flag == MatchFlag.PREPARE
-        assert "地图识别就绪" in day._label.text()
+        assert "地图识别就绪" in label.text()
         plugin._flag = MatchFlag.FALSE
         day._detected_day(1)  # Repeated DAY I banner also refreshes map readiness.
         assert plugin._flag == MatchFlag.PREPARE
@@ -723,7 +724,7 @@ def test_day_timer_start_refresh_rewind_and_hud_readiness(maps):
         day._update_timer()
         day._shift(300, "rewound", "test")
         assert plugin._flag == MatchFlag.FALSE
-        assert "地图识别就绪" not in day._label.text()
+        assert "地图识别就绪" not in label.text()
     finally:
         day.on_deactivate()
         day.ctx.release()

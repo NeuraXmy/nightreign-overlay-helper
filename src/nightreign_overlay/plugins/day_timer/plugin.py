@@ -96,6 +96,8 @@ class _DayTimerHud(QWidget):
             self._segments.append(segment)
             self._segments_layout.addWidget(segment, duration)
         self._layout.addLayout(self._segments_layout)
+        self._status_text = waiting_text
+        self._time_prefix = ""
         self.label = QLabel(waiting_text, self)
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         shadow = QGraphicsDropShadowEffect(self.label)
@@ -125,6 +127,15 @@ class _DayTimerHud(QWidget):
 
     def set_hud_text_hidden(self, hidden: bool) -> None:
         self.label.setHidden(hidden)
+
+    def set_hud_time_prefix(self, prefix: str) -> None:
+        self._time_prefix = prefix
+        self.label.setText(prefix + self._status_text)
+
+    def set_status_text(self, text: str) -> None:
+        if text != self._status_text:
+            self._status_text = text
+            self.label.setText(self._time_prefix + text)
 
 
 class _DayTimerService(DayTimerApi):
@@ -156,7 +167,6 @@ class DayTimerPlugin(Plugin):
         self._detector: DayDetector | None = None
         self._hud: _DayTimerHud | None = None
         self._progress: list[QProgressBar] = []
-        self._label: QLabel | None = None
         self._calibrating = False
         self._clock = QTimer(self)
         self._clock.setInterval(100)
@@ -186,7 +196,7 @@ class DayTimerPlugin(Plugin):
     def on_deactivate(self) -> None:
         self._audio.reset()
         self.day = self.phase = self._phase_started = None
-        self._hud = self._label = None
+        self._hud = None
         self._progress.clear()
         self._detector = None
 
@@ -225,7 +235,6 @@ class DayTimerPlugin(Plugin):
         )
         self._hud = widget
         self._progress = widget.segments
-        self._label = widget.label
         token = hud.add_widget(self.id, widget, order=0)
         self.ctx.on_cleanup(lambda: hud.remove_widget(token))
 
@@ -375,8 +384,8 @@ class DayTimerPlugin(Plugin):
         maps = self.ctx.services.get(MapRecognitionApi)
         if maps is not None and maps.ready():
             text += self.ctx.tr("hud.map_ready")
-        if self._label is not None:
-            self._label.setText(text)
+        if self._hud is not None:
+            self._hud.set_status_text(text)
         for index, segment in enumerate(self._progress):
             value = min(1.0, max(0.0, progress / 100 - index))
             segment.setValue(round(value * segment.maximum()))
