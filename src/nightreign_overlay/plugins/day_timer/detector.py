@@ -30,43 +30,56 @@ class DayDetectResult:
 
 @dataclass(frozen=True)
 class _DayTemplates:
-    masks: tuple[np.ndarray, np.ndarray, np.ndarray]
+    scaled_masks: tuple[tuple[np.ndarray, ...], ...]
     # DAY II/III labels are wider than DAY I; their regions grow around the calibrated DAY I centre.
-    width_ratios: tuple[float, float, float]
+    width_ratios: tuple[float, ...]
 
 
 class DayDetector:
     def __init__(self, template_dir: Path) -> None:
-        self._templates: dict[str, _DayTemplates] = {}
-        for language in LANGUAGES:
-            masks = []
-            for day in range(1, 4):
-                try:
-                    image = read_cv2_image(template_dir / f"{language}_{day}.png")
-                except OSError:
-                    break
-                masks.append(
-                    _white_mask(cv2.cvtColor(resize_to_height(image, TEMPLATE_HEIGHT), cv2.COLOR_BGR2RGB))
-                )
-            if len(masks) == 3:
-                width = masks[0].shape[1]
-                self._templates[language] = _DayTemplates(
-                    (masks[0], masks[1], masks[2]), tuple(mask.shape[1] / width for mask in masks)
-                )
+        self._template_dir = template_dir
+        self._language: str | None = None
+        self._templates: _DayTemplates | None = None
+
+    def _templates_for(self, language: str) -> _DayTemplates | None:
+        if language not in LANGUAGES:
+            return None
+        if language == self._language:
+            return self._templates
+
+        # Cache failed loads too: a missing resource should not trigger disk reads on every frame.
+        self._language, self._templates = language, None
+        masks = []
+        for day in range(1, 4):
+            try:
+                image = read_cv2_image(self._template_dir / f"{language}_{day}.png")
+            except OSError:
+                return None
+            masks.append(
+                _white_mask(cv2.cvtColor(resize_to_height(image, TEMPLATE_HEIGHT), cv2.COLOR_BGR2RGB))
+            )
+
+        width = masks[0].shape[1]
+        self._templates = _DayTemplates(
+            tuple(_scale_mask(mask) for mask in masks), tuple(mask.shape[1] / width for mask in masks)
+        )
+        return self._templates
 
     def available(self, language: str) -> bool:
-        return language in self._templates
+        return self._templates_for(language) is not None
 
     def detect(
         self, frame: QImage, region: QRect, language: str, threshold: float, *, hdr: bool = False
     ) -> DayDetectResult | None:
-        templates = self._templates.get(language)
-        if templates is None or not region.isValid():
+        if not region.isValid():
+            return None
+        templates = self._templates_for(language)
+        if templates is None:
             return None
         started = time.perf_counter()
         center_x = region.x() + region.width() // 2
         scores = []
-        for mask, ratio in zip(templates.masks, templates.width_ratios, strict=True):
+        for scaled_masks, ratio in zip(templates.scaled_masks, templates.width_ratios, strict=True):
             width = int(region.width() * ratio)
             day_region = QRect(center_x - width // 2, region.y(), width, region.height())
             image = crop_rgb(frame, day_region)
@@ -77,7 +90,7 @@ class DayDetector:
                 image = hdr_to_sdr(image)
             # Normalizing to the template height also keeps an accidental full-screen selection from
             # stalling the GUI thread with a native-resolution match.
-            scores.append(_match_mask(_white_mask(resize_to_height(image, TEMPLATE_HEIGHT)), mask))
+            scores.append(_match_mask(_white_mask(resize_to_height(image, TEMPLATE_HEIGHT)), scaled_masks))
         # Legacy order: the first day under the threshold wins.
         day = next((index for index, score in enumerate(scores, 1) if score < threshold), None)
         return DayDetectResult(day, (scores[0], scores[1], scores[2]), time.perf_counter() - started)
@@ -87,11 +100,14 @@ def _white_mask(image: np.ndarray) -> np.ndarray:
     return cv2.inRange(cv2.cvtColor(image, cv2.COLOR_RGB2HSV), _MASK_LOWER_WHITE, _MASK_UPPER_WHITE)
 
 
-def _match_mask(image: np.ndarray, template: np.ndarray) -> float:
+def _scale_mask(mask: np.ndarray) -> tuple[np.ndarray, ...]:
+    height, width = mask.shape
+    return tuple(cv2.resize(mask, (int(width * scale), int(height * scale))) for scale in _SCALES)
+
+
+def _match_mask(image: np.ndarray, scaled_masks: tuple[np.ndarray, ...]) -> float:
     score = float("inf")
-    for scale in _SCALES:
-        height, width = template.shape
-        resized = cv2.resize(template, (int(width * scale), int(height * scale)))
+    for resized in scaled_masks:
         if resized.shape[0] > image.shape[0] or resized.shape[1] > image.shape[1]:
             continue
         score = min(score, cv2.minMaxLoc(cv2.matchTemplate(image, resized, cv2.TM_SQDIFF_NORMED))[0])

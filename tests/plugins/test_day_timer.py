@@ -18,6 +18,7 @@ from nightreign_overlay.core.i18n import Translator
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin.context import PluginContext
+from nightreign_overlay.plugins.day_timer import detector as day_detector
 from nightreign_overlay.plugins.day_timer import plugin as day_timer_plugin
 from nightreign_overlay.plugins.day_timer.api import Phase
 from nightreign_overlay.plugins.day_timer.detector import DayDetector
@@ -94,7 +95,53 @@ def test_detector_handles_padded_rows_and_out_of_frame_regions(qapp: QApplicatio
     assert detector.detect(frame, QRect(500, 500, 20, 20), "chs", 0.5).day is None
 
 
-@pytest.mark.parametrize("language", ["chs", "eng"])
+def test_detector_caches_scaled_masks_only_for_the_current_language(monkeypatch):
+    resized = []
+    resize = day_detector._scale_mask
+
+    def count_resizes(mask):
+        resized.append(mask.shape)
+        return resize(mask)
+
+    monkeypatch.setattr(day_detector, "_scale_mask", count_resizes)
+    detector = DayDetector(_TEMPLATES)
+    assert detector._templates is None and not resized
+    assert detector.available("chs")
+    first = detector._templates
+    assert first is not None and len(first.scaled_masks) == 3
+    assert all(len(masks) == 20 for masks in first.scaled_masks)
+
+    frame = QImage(400, 200, QImage.Format.Format_RGB32)
+    frame.fill(0)
+    for _ in range(2):
+        assert detector.detect(frame, QRect(10, 10, 342, 95), "chs", 0.8) is not None
+    assert len(resized) == 3 and detector._templates is first
+
+    assert detector.available("eng")
+    assert len(resized) == 6 and detector._templates is not first
+    assert not detector.available("unsupported")
+    assert detector.available("eng") and len(resized) == 6
+    assert detector.available("chs")
+    assert len(resized) == 9 and detector._templates is not first
+
+
+def test_detector_does_not_retry_missing_templates_every_frame(tmp_path, monkeypatch):
+    reads = []
+
+    def missing(path):
+        reads.append(path.name)
+        raise OSError("missing template")
+
+    monkeypatch.setattr(day_detector, "read_cv2_image", missing)
+    detector = DayDetector(tmp_path)
+    assert not detector.available("chs")
+    assert detector.detect(QImage(), QRect(0, 0, 342, 95), "chs", 0.8) is None
+    assert reads == ["chs_1.png"]
+    assert not detector.available("jp")
+    assert reads == ["chs_1.png", "jp_1.png"]
+
+
+@pytest.mark.parametrize("language", day_detector.LANGUAGES)
 @pytest.mark.parametrize("day", [1, 2, 3])
 def test_detector_widens_day_ii_and_iii_regions_around_the_day_i_box(
     qapp: QApplication, language: str, day: int
