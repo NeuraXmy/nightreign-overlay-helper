@@ -12,6 +12,7 @@ from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.meta import APP_NAME
 from nightreign_overlay.plugin import PLUGIN_KIND_DISPLAY_ORDER, PluginManager, SettingsScope
+from nightreign_overlay.ui.components.page import LazyPage
 from nightreign_overlay.ui.overlay import OverlayManager
 from nightreign_overlay.ui.pages import AboutPage, FaqPage, HomePage, PluginPage, SettingsPage
 from nightreign_overlay.ui.theme import app_icon, fluent_icon
@@ -54,8 +55,8 @@ class MainWindow(FluentWindow):
         self.addSubInterface(self.homePage, FluentIcon.HOME, tr("nav.home"))
         self._init_plugin_pages(plugins)
 
-        self.faqPage = FaqPage(self, self._services)
-        self.settingsPage = SettingsPage(config, plugins, self)
+        self.faqPage = LazyPage("faqPage", lambda parent: FaqPage(parent, self._services), self)
+        self.settingsPage = SettingsPage(config, plugins, self, defer_content=True)
         self.aboutPage = AboutPage(config, self, store=plugins.config_store)
         self.addSubInterface(self.faqPage, FluentIcon.HELP, tr("nav.faq"), NavigationItemPosition.BOTTOM)
         self.addSubInterface(

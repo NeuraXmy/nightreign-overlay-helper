@@ -6,7 +6,7 @@ from pathlib import Path
 
 import yaml
 from PyQt6.QtCore import QUrl, pyqtSignal
-from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtGui import QDesktopServices, QShowEvent
 from PyQt6.QtWidgets import QFileDialog, QWidget
 from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, MessageBox, PushButton, PushSettingCard
 
@@ -33,11 +33,31 @@ class SettingsPage(ScrollPage):
     #: The user asked to restart the application (e.g. to apply a new language).
     restartRequested = pyqtSignal()
 
-    def __init__(self, config: AppConfig, plugins: PluginManager, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        config: AppConfig,
+        plugins: PluginManager,
+        parent: QWidget | None = None,
+        *,
+        defer_content: bool = False,
+    ) -> None:
         super().__init__("settingsPage", tr("settings.title"), parent)
         self._config = config
         self._store = plugins.config_store
         self._plugins: list[Plugin] = []
+        self._pending_plugins = plugins if defer_content else None
+        if not defer_content:
+            self._build_content(plugins)
+        config.language.valueChanged.connect(self._on_language_changed)
+        config.log_level.valueChanged.connect(set_log_level)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._pending_plugins is not None:
+            plugins, self._pending_plugins = self._pending_plugins, None
+            self._build_content(plugins)
+        super().showEvent(event)
+
+    def _build_content(self, plugins: PluginManager) -> None:
         self._init_general()
         self._init_plugin_settings(plugins)
         self._init_advanced()
@@ -45,9 +65,6 @@ class SettingsPage(ScrollPage):
             self._reset_settings, self.view, tr("settings_reset.general_content"), self.view
         )
         self.headerLayout.addWidget(self.resetButton)
-
-        config.language.valueChanged.connect(self._on_language_changed)
-        config.log_level.valueChanged.connect(set_log_level)
 
     def _init_general(self) -> None:
         """Group appearance, overlay presentation, and startup behavior together."""

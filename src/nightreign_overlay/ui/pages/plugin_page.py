@@ -5,6 +5,8 @@ The "Settings" tab carries a page-level reset button that restores the plugin's 
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
@@ -21,6 +23,7 @@ from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.plugin import PluginManager, PluginRecord
 from nightreign_overlay.ui.components import create_reset_button
+from nightreign_overlay.ui.components.page import LazyPage
 from nightreign_overlay.ui.components.plugin_widgets import PluginSwitch
 from nightreign_overlay.ui.plugin_actions import state_text
 from nightreign_overlay.ui.theme import fluent_icon
@@ -53,21 +56,14 @@ class PluginPage(QWidget):
         self.segmented = SegmentedWidget(self)
         self.stack = QStackedWidget(self)
         self.resetButton: QWidget | None = None
-        settings = self._create_settings()
-        self._add_tab("settings", tr("plugin_page.tab.settings"), settings)
-        self._add_tab("tutorial", tr("plugin_page.tab.tutorial"), self._create_tutorial())
+        self._tabs = QHBoxLayout()
+        self._tabs.addWidget(self.segmented, 0, Qt.AlignmentFlag.AlignLeft)
+        self._tabs.addStretch(1)
+        self._add_tab("settings", tr("plugin_page.tab.settings"), self._create_settings)
+        self._add_tab("tutorial", tr("plugin_page.tab.tutorial"), self._create_tutorial)
         self.segmented.setCurrentItem("settings")
-        tabs = QHBoxLayout()
-        tabs.addWidget(self.segmented, 0, Qt.AlignmentFlag.AlignLeft)
-        tabs.addStretch(1)
-        if self.resetButton is not None:
-            reset = self.resetButton
-            tabs.addWidget(reset)
-            # The reset only concerns the settings tab, so it is hidden while another tab is shown.
-            self.stack.currentChanged.connect(
-                lambda _index: reset.setVisible(self.stack.currentWidget() is settings)
-            )
-        layout.addLayout(tabs)
+        self.stack.currentChanged.connect(self._update_reset_visibility)
+        layout.addLayout(self._tabs)
         layout.addWidget(self.stack, 1)
 
         self._update_state()
@@ -100,13 +96,17 @@ class PluginPage(QWidget):
         header.addWidget(self.switch, 0, Qt.AlignmentFlag.AlignTop)
         return header
 
-    def _add_tab(self, route_key: str, text: str, widget: QWidget) -> None:
-        widget.setObjectName(f"{self.objectName()}-{route_key}")
+    def _add_tab(self, route_key: str, text: str, factory: Callable[[QWidget], QWidget]) -> None:
+        widget = LazyPage(f"{self.objectName()}-{route_key}", factory, self.stack)
         self.stack.addWidget(widget)
         self.segmented.addItem(route_key, text, lambda: self.stack.setCurrentWidget(widget))
 
-    def _create_settings(self) -> QWidget:
-        scroll = ScrollArea(self)
+    def _update_reset_visibility(self, _index: int = 0) -> None:
+        if self.resetButton is not None:
+            self.resetButton.setVisible(self.stack.currentIndex() == 0)
+
+    def _create_settings(self, parent: QWidget) -> QWidget:
+        scroll = ScrollArea(parent)
         scroll.setWidgetResizable(True)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
@@ -123,18 +123,20 @@ class PluginPage(QWidget):
             self.resetButton = create_reset_button(
                 plugin.reset_settings, content, tr("settings_reset.plugin_content"), self
             )
+            self._tabs.addWidget(self.resetButton)
+            self._update_reset_visibility()
         scroll.setWidget(content)
         # Must run after ``setWidget`` so the content widget is made transparent as well.
         scroll.enableTransparentBackground()
         return scroll
 
-    def _create_tutorial(self) -> QWidget:
+    def _create_tutorial(self, parent: QWidget) -> QWidget:
         path = self._record.plugin.ctx.tutorial_file() if self._record.plugin is not None else None
         if path is None:
-            return self._placeholder(tr("plugin_page.no_tutorial"), self)
+            return self._placeholder(tr("plugin_page.no_tutorial"), parent)
         from nightreign_overlay.core.services import ServiceRegistry
 
-        return create_tutorial_browser(self._services or ServiceRegistry(self), path, self)
+        return create_tutorial_browser(self._services or ServiceRegistry(parent), path, parent)
 
     @staticmethod
     def _placeholder(text: str, parent: QWidget) -> QWidget:

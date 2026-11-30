@@ -11,7 +11,7 @@ from nightreign_overlay.ui.tutorial import create_tutorial_browser
 class FaqPage(QWidget):
     def __init__(self, parent: QWidget | None = None, services=None) -> None:
         super().__init__(parent)
-        self.setObjectName("faqPage")
+        self.setObjectName("faqContent")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(36, 24, 36, 36)

@@ -2,9 +2,29 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QShowEvent
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget
 from qfluentwidgets import ComboBox, ScrollArea, SettingCard, StrongBodyLabel, TitleLabel
+
+
+class LazyPage(QWidget):
+    """Stable navigation/stack widget whose child is built on its first show."""
+
+    def __init__(self, name: str, factory: Callable[[QWidget], QWidget], parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName(name)
+        self._factory: Callable[[QWidget], QWidget] | None = factory
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(0, 0, 0, 0)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._factory is not None:
+            factory, self._factory = self._factory, None
+            self._layout.addWidget(factory(self))
+        super().showEvent(event)
 
 
 class ScrollPage(ScrollArea):

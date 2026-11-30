@@ -11,6 +11,7 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from nightreign_overlay.core.app_config import AppConfig
 from nightreign_overlay.core.config import BoolOption, ConfigGroup, ConfigStore, RangeOption
 from nightreign_overlay.core.events import EventBus
+from nightreign_overlay.core.game_window import GameWindowMonitor
 from nightreign_overlay.core.i18n import Translator
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.plugin import Plugin, PluginManager, PluginManifest, SettingsScope
@@ -29,9 +30,14 @@ from nightreign_overlay.ui.components import (
     reset_button,
 )
 from nightreign_overlay.ui.components.setting_cards import _format_binding
+from nightreign_overlay.ui.main_window import MainWindow
+from nightreign_overlay.ui.overlay import OverlayManager
+from nightreign_overlay.ui.pages.faq import FaqPage
 from nightreign_overlay.ui.pages.plugin_page import PluginPage
 from nightreign_overlay.ui.pages.settings import SettingsPage
 from tests.support.feature_fakes import FeatureServices
+from tests.support.platform import FakeBackend
+from tests.support.qt import delete_qobjects, process_events
 
 _ALT_X = HotkeyBinding(InputDevice.KEYBOARD, ("alt", "x"))
 
@@ -79,32 +85,45 @@ def test_plugin_page_reset_needs_confirmation_and_restores_every_bound_group(
     manager = _manager(store, _sample_plugin(SettingsScope.PAGE))
     plugin = manager.get("sample").plugin
     page = PluginPage(manager, manager.get("sample"))
-    assert page.resetButton is not None
-    plugin.config.enabled.set(False)
-    plugin.extra.level.set(9)
+    try:
+        assert page.resetButton is None
+        plugin.config.enabled.set(False)
+        plugin.extra.level.set(9)
+        page.show()
+        assert page.resetButton is not None
+        assert not page.findChild(ConfigSwitchCard).switchButton.isChecked()
 
-    asked = _confirm(monkeypatch, False)
-    page.resetButton.click()
-    assert asked == [False]
-    assert (plugin.config.enabled.value, plugin.extra.level.value) == (False, 9)
+        asked = _confirm(monkeypatch, False)
+        page.resetButton.click()
+        assert asked == [False]
+        assert (plugin.config.enabled.value, plugin.extra.level.value) == (False, 9)
 
-    _confirm(monkeypatch, True)
-    page.resetButton.click()
-    assert (plugin.config.enabled.value, plugin.extra.level.value) == (True, 5)
-    assert page.findChild(ConfigSwitchCard).switchButton.isChecked()
+        _confirm(monkeypatch, True)
+        page.resetButton.click()
+        assert (plugin.config.enabled.value, plugin.extra.level.value) == (True, 5)
+        assert page.findChild(ConfigSwitchCard).switchButton.isChecked()
+    finally:
+        delete_qobjects(page, manager)
 
 
 def test_plugin_page_reset_is_only_shown_on_the_settings_tab(store: ConfigStore, qapp: QApplication) -> None:
     manager = _manager(store, _sample_plugin(SettingsScope.PAGE))
     page = PluginPage(manager, manager.get("sample"))
-    page.show()
-    assert page.resetButton.isVisible()
-    page.segmented.setCurrentItem("tutorial")
-    page.stack.setCurrentIndex(1)
-    assert not page.resetButton.isVisible()
-    page.stack.setCurrentIndex(0)
-    assert page.resetButton.isVisible()
-    page.close()
+    try:
+        settings, tutorial = page.stack.widget(0), page.stack.widget(1)
+        assert settings.layout().count() == tutorial.layout().count() == 0
+        page.show()
+        assert page.resetButton.isVisible()
+        assert settings.layout().count() == 1 and tutorial.layout().count() == 0
+        page.segmented.setCurrentItem("tutorial")
+        page.stack.setCurrentIndex(1)
+        assert not page.resetButton.isVisible()
+        assert tutorial.layout().count() == 1
+        page.stack.setCurrentIndex(0)
+        assert page.resetButton.isVisible()
+        assert settings.layout().count() == 1
+    finally:
+        delete_qobjects(page, manager)
 
 
 def test_plugin_page_without_settings_has_no_reset(store: ConfigStore, qapp: QApplication) -> None:
@@ -112,7 +131,44 @@ def test_plugin_page_without_settings_has_no_reset(store: ConfigStore, qapp: QAp
         manifest = PluginManifest(id="bare")
 
     manager = _manager(store, Bare)
-    assert PluginPage(manager, manager.get("bare")).resetButton is None
+    page = PluginPage(manager, manager.get("bare"))
+    try:
+        page.show()
+        assert page.resetButton is None
+    finally:
+        delete_qobjects(page, manager)
+
+
+def test_main_window_loads_settings_and_faq_on_first_visit(store, qapp):
+    config = store.bind(AppConfig, "app")
+    manager = _manager(store, _sample_plugin(SettingsScope.PAGE))
+    backend = FakeBackend()
+    monitor = GameWindowMonitor(backend, EventBus())
+    overlays = OverlayManager(backend, config, monitor)
+    window = MainWindow(config, manager, overlays, monitor)
+    try:
+        window.stackedWidget.setAnimationEnabled(False)
+        window.show()
+        process_events(10)
+        assert window.settingsPage.findChild(ConfigSwitchCard) is None
+        assert window.faqPage.findChild(FaqPage) is None
+        assert window.findChild(PluginPage).resetButton is None
+
+        window.switchTo(window.settingsPage)
+        settings_control = window.settingsPage.findChild(ConfigSwitchCard)
+        assert settings_control is not None
+        window.switchTo(window.faqPage)
+        faq = window.faqPage.findChild(FaqPage)
+        assert faq is not None
+        window.show_plugin("sample")
+        assert window.findChild(PluginPage).resetButton.isVisible()
+        window.switchTo(window.settingsPage)
+        assert window.settingsPage.findChild(ConfigSwitchCard) is settings_control
+        window.switchTo(window.faqPage)
+        assert window.faqPage.findChild(FaqPage) is faq
+    finally:
+        window.prepare_quit()
+        delete_qobjects(window, overlays, monitor, manager)
 
 
 def test_general_settings_reset_keeps_internal_state_and_resets_embedded_plugins(
