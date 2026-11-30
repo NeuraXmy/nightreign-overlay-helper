@@ -7,6 +7,7 @@ from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, HyperlinkCard, PushSettingCard, SettingCard
 
 from nightreign_overlay.core.app_config import AppConfig
+from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.meta import APP_NAME, APP_VERSION, REPO_URL
 from nightreign_overlay.ui.components import ConfigSwitchCard, ScrollPage, SettingSection
@@ -28,9 +29,12 @@ class AboutPage(ScrollPage):
     checkUpdatesRequested = pyqtSignal()
     changelogRequested = pyqtSignal()
 
-    def __init__(self, config: AppConfig, parent: QWidget | None = None) -> None:
+    def __init__(
+        self, config: AppConfig, parent: QWidget | None = None, *, store: ConfigStore | None = None
+    ) -> None:
         super().__init__("aboutPage", parent=parent)
         self._config = config
+        self._store = store
         self.addWidget(Banner(self.view))
 
         project = SettingSection(tr("about.project.title"), self.view)
@@ -113,6 +117,6 @@ class AboutPage(ScrollPage):
         return card
 
     def _export_diagnostics(self) -> None:
-        dialog = DiagnosticExportDialog(self.window())
+        dialog = DiagnosticExportDialog(self.window(), store=self._store)
         dialog.exec()
         dialog.deleteLater()

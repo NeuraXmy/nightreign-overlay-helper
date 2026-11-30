@@ -7,15 +7,24 @@ from pathlib import Path
 from types import SimpleNamespace
 from zipfile import ZipFile
 
+import pytest
+import yaml
 from PIL import Image
 from PyQt6.QtCore import QElapsedTimer, QThread
 from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import PushSettingCard
 
+from nightreign_overlay.core import diagnostics
 from nightreign_overlay.core.app_config import AppConfig
+from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.ui.components import diagnostic_export
 from nightreign_overlay.ui.pages import about, settings
+
+
+@pytest.fixture(autouse=True)
+def _no_real_windows_events(monkeypatch):
+    monkeypatch.setattr(diagnostics, "read_windows_application_errors", lambda: None)
 
 
 def _wait_for_export(qapp, dialog):
@@ -33,17 +42,22 @@ def test_dialog_exports_off_the_gui_thread_and_prevents_duplicate_submissions(qa
     parent = QWidget()
     parent.resize(900, 800)
     parent.show()
-    dialog = diagnostic_export.DiagnosticExportDialog(parent, data_directory=tmp_path)
+    path = tmp_path / "settings.yaml"
+    path.write_text("app:\n  language: zh_CN\n  private_note: omitted\nunknown: omitted\n", encoding="utf-8")
+    store = ConfigStore(path, parent)
+    config = store.bind(AppConfig, "app")
+    dialog = diagnostic_export.DiagnosticExportDialog(parent, data_directory=tmp_path, store=store)
+    config.master_volume.set(64)  # Still pending on the debounce timer.
     dialog.descriptionEdit.setPlainText("测试描述")
     original_export = diagnostic_export.create_diagnostic_archive
     started, release = threading.Event(), threading.Event()
     worker_threads = []
 
-    def export(*args):
+    def export(*args, **kwargs):
         worker_threads.append(QThread.currentThread())
         started.set()
         assert release.wait(5), "Test did not release the worker"
-        return original_export(*args)
+        return original_export(*args, **kwargs)
 
     monkeypatch.setattr(diagnostic_export, "create_diagnostic_archive", export)
     dialog.show()
@@ -53,6 +67,8 @@ def test_dialog_exports_off_the_gui_thread_and_prevents_duplicate_submissions(qa
         task = dialog._task
         spy = QSignalSpy(task.signals.finished)
         assert started.wait(2)
+        assert "master_volume" not in path.read_text(encoding="utf-8")
+        config.master_volume.set(32)  # A setting changed after clicking export must not leak in.
         assert worker_threads[0] != qapp.thread()
         assert not dialog.yesButton.isEnabled()
         assert not dialog.cancelButton.isEnabled()
@@ -71,6 +87,12 @@ def test_dialog_exports_off_the_gui_thread_and_prevents_duplicate_submissions(qa
     assert dialog.cancelButton.isEnabled()
     with ZipFile(dialog._result.path) as archive:
         assert archive.read("problem.txt").decode("utf-8") == "测试描述"
+        snapshot = yaml.safe_load(archive.read("settings.yaml"))
+        assert set(snapshot) == {"app"}
+        assert snapshot["app"]["language"] == "zh_CN"
+        assert snapshot["app"]["theme"] == config.theme.default
+        assert snapshot["app"]["master_volume"] == 64
+        assert "private_note" not in snapshot["app"]
     opened = []
     monkeypatch.setattr(diagnostic_export.QDesktopServices, "openUrl", lambda url: opened.append(url))
     dialog.yesButton.click()
@@ -119,8 +141,8 @@ def test_only_about_button_opens_export_dialog(store, qapp, monkeypatch):
     opened = []
 
     class Dialog:
-        def __init__(self, parent):
-            opened.append(parent)
+        def __init__(self, parent, *, store):
+            opened.extend((parent, store))
 
         def exec(self):
             opened.append("exec")
@@ -133,6 +155,6 @@ def test_only_about_button_opens_export_dialog(store, qapp, monkeypatch):
         store.bind(AppConfig, "app"), SimpleNamespace(records=lambda: [], config_store=store)
     )
     assert not hasattr(settings_page, "diagnosticExportCard")
-    page = about.AboutPage(store.bind(AppConfig, "app"))
+    page = about.AboutPage(store.bind(AppConfig, "app"), store=store)
     page.findChild(PushSettingCard).clicked.emit()
-    assert opened == [page.window(), "exec", "delete"]
+    assert opened == [page.window(), store, "exec", "delete"]

@@ -15,6 +15,7 @@ from qfluentwidgets import FluentTranslator, InfoBar, InfoBarPosition
 from nightreign_overlay.core import i18n
 from nightreign_overlay.core.app_config import APP_CONFIG_NAMESPACE, AppConfig
 from nightreign_overlay.core.config import ConfigStore
+from nightreign_overlay.core.crash_diagnostics import record_fatal_tracebacks
 from nightreign_overlay.core.debug import DebugImageApi, DebugImageService
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import ForegroundPolicy, GameWindowMonitor
@@ -243,8 +244,13 @@ def run(argv: Sequence[str]) -> int:
     args = parse_args(argv[1:])
     if args.data_dir:
         os.environ[DATA_DIR_ENV] = os.path.abspath(args.data_dir)
-    setup_logging(log_dir(), "DEBUG" if args.debug else "INFO")
+    directory = log_dir()
+    setup_logging(directory, "DEBUG" if args.debug else "INFO")
+    with record_fatal_tracebacks(directory.parent / "crashes"):
+        return _run_qt(argv, args)
 
+
+def _run_qt(argv: Sequence[str], args: argparse.Namespace) -> int:
     configure_taskbar_identity()
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     qt_app = QApplication(list(argv))

@@ -7,10 +7,17 @@ from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
 import pytest
+import yaml
 from PIL import Image, UnidentifiedImageError
 
+from nightreign_overlay.core import diagnostics
 from nightreign_overlay.core.diagnostics import create_diagnostic_archive
 from nightreign_overlay.meta import APP_VERSION
+
+
+@pytest.fixture(autouse=True)
+def _no_real_windows_events(monkeypatch):
+    monkeypatch.setattr(diagnostics, "read_windows_application_errors", lambda: None)
 
 
 def test_archive_includes_logs_debug_metadata_and_distinct_original_attachments(tmp_path: Path) -> None:
@@ -65,6 +72,41 @@ def test_archive_includes_logs_debug_metadata_and_distinct_original_attachments(
         assert manifest["skipped_files"] == []
         assert str(tmp_path) not in archive.read("manifest.json").decode("utf-8")
     assert not list(destination.parent.glob(".diagnostics-*"))
+
+
+def test_archive_includes_settings_snapshot_and_only_selected_crash_evidence(tmp_path, monkeypatch):
+    (tmp_path / "crashes").mkdir()
+    fatal = "crashes/python-fatal-20261126T112535_000000Z-123.log"
+    (tmp_path / fatal).write_bytes(b"Fatal Python error: Aborted\n")
+    (tmp_path / "crashes/python-fatal-active.log").touch()
+    (tmp_path / "crashes/unrelated.dmp").write_bytes(b"process memory")
+    stored = tmp_path / "settings.yaml"
+    stored.write_text("private_data: not for export", encoding="utf-8")
+    events = {"status": "ok", "lookback_days": 14, "events": [{"application": "nightreign.exe"}]}
+    monkeypatch.setattr(diagnostics, "read_windows_application_errors", lambda: events)
+    snapshot = {"app": {"theme": "dark"}, "plugins": {"capture": {"method": "FramePool"}}}
+
+    report = create_diagnostic_archive(tmp_path, tmp_path / "report.zip", "", settings=snapshot)
+    assert report.file_count == 3
+    with ZipFile(report.path) as archive:
+        assert set(archive.namelist()) == {
+            "problem.txt",
+            "manifest.json",
+            "settings.yaml",
+            "crashes/windows-application-errors.json",
+            fatal,
+        }
+        assert archive.read(fatal) == (tmp_path / fatal).read_bytes()
+        assert yaml.safe_load(archive.read("settings.yaml")) == snapshot
+        assert json.loads(archive.read("crashes/windows-application-errors.json")) == events
+        assert set(json.loads(archive.read("manifest.json"))["files"]) == {
+            "settings.yaml",
+            "crashes/windows-application-errors.json",
+            fatal,
+        }
+    assert stored.read_text(encoding="utf-8") == "private_data: not for export"
+    with pytest.raises(ValueError, match="overwrite"):
+        create_diagnostic_archive(tmp_path, stored, "", settings=snapshot)
 
 
 def test_empty_diagnostics_can_still_export_a_description(tmp_path: Path) -> None:

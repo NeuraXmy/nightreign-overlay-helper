@@ -251,8 +251,13 @@ class ConfigStore(QObject):
 
     def export_file(self, path: Path) -> None:
         """Export all namespaces, including unchanged defaults and unknown plugin settings."""
-        data = copy.deepcopy(self._data)
+        self._write_document(path, self.snapshot())
+
+    def snapshot(self, *, include_unknown: bool = True) -> dict[str, Any]:
+        """Copy normalized settings (including defaults) on the owning thread without saving them."""
+        data = copy.deepcopy(self._data) if include_unknown else {}
         for group in self._groups:
+            stored = self._section(group.namespace, create=False) or {}
             section = data
             for part in group.namespace.split("."):
                 if not isinstance(section.get(part), dict):
@@ -261,10 +266,11 @@ class ConfigStore(QObject):
             for key, item in group.items().items():
                 # The persisted document holds the latest write if a namespace was bound twice.
                 try:
-                    section[key] = item.option.normalize(section.get(key, item.value))
+                    value = section.get(key, stored.get(key, item.value))
+                    section[key] = item.option.normalize(copy.deepcopy(value))
                 except (ValueError, TypeError, OverflowError):
                     section[key] = copy.deepcopy(item.default)
-        self._write_document(path, data)
+        return data
 
     def read_import_file(self, path: Path) -> dict[str, Any]:
         """Read and validate a complete replacement without modifying current settings."""

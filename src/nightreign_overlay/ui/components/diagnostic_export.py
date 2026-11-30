@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QCloseEvent, QDesktopServices
 from PyQt6.QtWidgets import QAbstractItemView, QFileDialog, QHBoxLayout, QWidget
 from qfluentwidgets import BodyLabel, ListWidget, MessageBoxBase, PushButton, SubtitleLabel, TextEdit
 
+from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.diagnostics import DiagnosticArchive, create_diagnostic_archive
 from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.log import get_logger
@@ -24,14 +26,22 @@ class _ExportSignals(QObject):
 
 
 class _ExportTask(QRunnable):
-    def __init__(self, directory: Path, destination: Path, description: str, attachments: tuple[Path, ...]):
+    def __init__(
+        self,
+        directory: Path,
+        destination: Path,
+        description: str,
+        attachments: tuple[Path, ...],
+        settings: dict[str, Any] | None,
+    ) -> None:
         super().__init__()
         self.signals = _ExportSignals()
         self._arguments = directory, destination, description, attachments, recovery_directory()
+        self._settings = settings
 
     def run(self) -> None:
         try:
-            result = create_diagnostic_archive(*self._arguments)
+            result = create_diagnostic_archive(*self._arguments, settings=self._settings)
         except Exception as error:
             log.exception("Failed to export diagnostic archive")
             self.signals.finished.emit(None, str(error))
@@ -40,9 +50,12 @@ class _ExportTask(QRunnable):
 
 
 class DiagnosticExportDialog(MessageBoxBase):
-    def __init__(self, parent: QWidget, *, data_directory: Path | None = None) -> None:
+    def __init__(
+        self, parent: QWidget, *, data_directory: Path | None = None, store: ConfigStore | None = None
+    ) -> None:
         super().__init__(parent)
         self._directory = data_directory if data_directory is not None else user_data_dir()
+        self._store = store
         self._task: _ExportTask | None = None
         self._result: DiagnosticArchive | None = None
         self._attachments: list[Path] = []
@@ -115,7 +128,11 @@ class DiagnosticExportDialog(MessageBoxBase):
             return False
         destination = self._directory / "reports" / f"diagnostics_{datetime.now():%Y%m%d_%H%M%S_%f}.zip"
         self._task = _ExportTask(
-            self._directory, destination, self.descriptionEdit.toPlainText(), tuple(self._attachments)
+            self._directory,
+            destination,
+            self.descriptionEdit.toPlainText(),
+            tuple(self._attachments),
+            self._store.snapshot(include_unknown=False) if self._store is not None else None,
         )
         self._task.signals.finished.connect(self._on_finished)
         self._set_busy(True)

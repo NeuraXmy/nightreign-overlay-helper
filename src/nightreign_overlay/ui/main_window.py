@@ -56,7 +56,7 @@ class MainWindow(FluentWindow):
 
         self.faqPage = FaqPage(self, self._services)
         self.settingsPage = SettingsPage(config, plugins, self)
-        self.aboutPage = AboutPage(config, self)
+        self.aboutPage = AboutPage(config, self, store=plugins.config_store)
         self.addSubInterface(self.faqPage, FluentIcon.HELP, tr("nav.faq"), NavigationItemPosition.BOTTOM)
         self.addSubInterface(
             self.settingsPage, FluentIcon.SETTING, tr("nav.settings"), NavigationItemPosition.BOTTOM

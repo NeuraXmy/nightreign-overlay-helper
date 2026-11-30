@@ -10,10 +10,13 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
+import yaml
 from PIL import Image
 
+from nightreign_overlay.core.crash_diagnostics import FATAL_LOG_PATTERN, read_windows_application_errors
 from nightreign_overlay.core.log import ROOT_LOGGER_NAME
 from nightreign_overlay.meta import APP_ID, APP_VERSION
 
@@ -31,8 +34,10 @@ def create_diagnostic_archive(
     description: str,
     attachments: tuple[Path, ...] = (),
     helper_directory: Path | None = None,
+    *,
+    settings: dict[str, Any] | None = None,
 ) -> DiagnosticArchive:
-    """Export logs/debug and explicitly selected images; publish only a complete ZIP.
+    """Export a settings snapshot, crash evidence, logs/debug and explicitly selected images.
 
     Diagnostic retention may remove a file during export. Such files are listed in
     manifest.json and the result, while missing or invalid explicit attachments fail
@@ -42,6 +47,8 @@ def create_diagnostic_archive(
         handler.flush()
     root = data_directory.resolve()
     destination = destination.resolve()
+    if destination == (root / "settings.yaml").resolve():
+        raise ValueError("The archive destination would overwrite the application settings")
     sources: list[tuple[Path, str, bool]] = []
     for group in ("logs", "debug"):
         directory = root / group
@@ -62,6 +69,19 @@ def create_diagnostic_archive(
                 if source.resolve() == destination:
                     raise ValueError("The archive destination would overwrite a diagnostic source file")
                 sources.append((source, source.relative_to(root).as_posix(), False))
+    crashes = root / "crashes"
+    if not crashes.is_symlink() and crashes.resolve().is_relative_to(root):
+        for source in sorted(crashes.glob(FATAL_LOG_PATTERN)):
+            if source.is_symlink() or not source.is_file():
+                continue
+            try:
+                if not source.stat().st_size:
+                    continue
+            except FileNotFoundError:
+                continue
+            if source.resolve() == destination:
+                raise ValueError("The archive destination would overwrite a diagnostic source file")
+            sources.append((source, source.relative_to(root).as_posix(), False))
     # Native IPC lives in LocalAppData, separate from the roaming application logs.
     # Include JSON evidence only; live lock files and temporary writes are excluded.
     helper_source = helper_directory if helper_directory is not None else root / "identity"
@@ -95,6 +115,7 @@ def create_diagnostic_archive(
             image.verify()
         sources.append((source, f"attachments/{index:03d}_{source.name}", True))
 
+    application_errors = read_windows_application_errors()
     destination.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=".diagnostics-", suffix=".tmp", dir=destination.parent
@@ -106,6 +127,15 @@ def create_diagnostic_archive(
     try:
         with ZipFile(temporary, "w", compression=ZIP_DEFLATED, compresslevel=6) as archive:
             archive.writestr("problem.txt", description)
+            if settings is not None:
+                archive.writestr(
+                    "settings.yaml", yaml.safe_dump(settings, allow_unicode=True, sort_keys=False)
+                )
+                included.append("settings.yaml")
+            if application_errors is not None:
+                name = "crashes/windows-application-errors.json"
+                archive.writestr(name, json.dumps(application_errors, ensure_ascii=False, indent=2))
+                included.append(name)
             for source, name, required in sources:
                 try:
                     # Stream files rather than loading potentially large logs into RAM.
@@ -132,6 +162,7 @@ def create_diagnostic_archive(
                         "created_at": datetime.now().astimezone().isoformat(),
                         "system": platform.system(),
                         "system_release": platform.release(),
+                        "system_version": platform.version(),
                         "architecture": platform.machine(),
                         "python": platform.python_version(),
                         "files": included,
