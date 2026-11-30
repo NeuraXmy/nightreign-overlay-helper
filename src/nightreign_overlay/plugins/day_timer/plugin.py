@@ -387,8 +387,13 @@ class DayTimerPlugin(Plugin):
         if self._hud is not None:
             self._hud.set_status_text(text)
         for index, segment in enumerate(self._progress):
-            value = min(1.0, max(0.0, progress / 100 - index))
-            segment.setValue(round(value * segment.maximum()))
+            ratio = min(1.0, max(0.0, progress / 100 - index))
+            value = round(ratio * segment.maximum())
+            if value != segment.value():
+                segment.setValue(value)
+                # Qt can skip a full repaint for a subpixel change, while the label's
+                # shadow repaints only the bottom edge and marks the value as painted.
+                segment.update()
 
     def create_settings_widget(self, parent: QWidget) -> QWidget:
         panel = SettingsPanel(parent)

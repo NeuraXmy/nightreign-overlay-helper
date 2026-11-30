@@ -46,7 +46,7 @@ QT_QPA_PLATFORM=offscreen uv run pytest benchmark/benchmark_hp_production.py -m 
 | `plugins/` | `test_crosshair.py` | 准星设置、游戏画面移动／失效、混合 DPI 中心坐标及透明穿透窗口标志 |
 | `plugins/` | `test_capture_multiscreen.py`、`test_capture_diagnostic.py` | Windows/macOS 四方向副屏、负坐标、混合 DPI、DLL 客户区、标定/预览/地图叠加坐标一致性 |
 | `plugins/` | `test_debuff_timer.py`、`test_debuff_detector.py` | 异常量表固定周期、10 层上限、HUD、生命周期、标定与无损截图增强 |
-| `plugins/` | `test_art_timer.py`、`test_day_timer.py`、`test_rain_timer.py` | 计时插件识别、状态机、快捷键、HUD |
+| `plugins/` | `test_art_timer.py`、`test_day_timer.py`、`test_rain_timer.py` | 计时插件识别、状态机、快捷键、HUD；缩圈逐步计时的实际绘制像素 |
 | `plugins/` | `test_hp_marker.py`、`test_p2p_latency.py` | 血条标记、P2P 服务与窗口布局 |
 | `plugins/` | `test_hp_detection_accuracy.py`、`test_hp_detection_video.py` | 血条截图与增强、整段无损视频的 GT 误差、拒识比例与连续拒识时间、采样间隔及检测状态重置 |
 | `plugins/` | `test_p2p_helper_path.py` | 源码、构建输出和打包组件路径解析、显式路径覆盖 |

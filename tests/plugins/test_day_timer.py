@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 import pytest
-from PyQt6.QtCore import QEvent, QPointF, QRect, Qt, QTime
+from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt, QTime
 from PyQt6.QtGui import QColor, QImage, QMouseEvent, QPainter, QPixmap
 from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QWidget
 
@@ -33,6 +33,7 @@ from nightreign_overlay.plugins.region.plugin import RegionPlugin
 from nightreign_overlay.ui.components import ConfigSwitchCard, MultiButtonSettingCard
 from nightreign_overlay.ui.overlay import OverlayManager
 from tests.support.paths import PROJECT_ROOT
+from tests.support.qt import delete_qobjects
 
 _TEMPLATES = PROJECT_ROOT / "src/nightreign_overlay/plugins/day_timer/templates"
 
@@ -196,6 +197,53 @@ def test_hud_text_matches_legacy_wording(
     clock[0] += 65
     plugin._update_timer()
     assert label.text() == "DAY III - 1:05"
+
+
+def test_hud_repaints_the_full_segment_during_normal_countdown(
+    store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if qapp.platformName() != "offscreen":
+        pytest.skip("requires offscreen backing-store capture")
+
+    plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
+    ctx = PluginContext("hud", tmp_path, store, Translator("zh_CN"), plugin.ctx.services, EventBus())
+    ctx._translator.load_dir("hud", PROJECT_ROOT / "src/nightreign_overlay/plugins/hud/i18n")
+    backend = _FakeBackend()
+    monitor = GameWindowMonitor(backend, EventBus())
+    manager = OverlayManager(backend, store.bind(AppConfig, "app"), monitor)
+    ctx.services.register(OverlayManager, manager)
+    hud = HudPlugin(ctx)
+    hud.on_load()
+    hud.on_activate()
+    overlay = hud._overlay
+    assert overlay is not None
+    plugin._create_hud(ctx.services.require(HudApi))
+    widget = plugin._hud
+    assert widget is not None
+    try:
+        plugin._start_day(1)
+        started = clock[0]
+        # Step through the phase boundary and the first 20 seconds of shrinkage without a jump
+        # in the active segment. The label's shadow invalidates the bottom of the bar each second.
+        for tick in range(2690, 2901):
+            clock[0] = started + tick / 10
+            plugin._clock.timeout.emit()
+            QCoreApplication.processEvents()
+
+        first, second, *_ = widget.segments
+        assert first.value() == first.maximum()
+        assert second.value() == 1100
+        # QWidget.grab() would render the whole widget anew, masking partial-paint bugs.
+        pixels = overlay.screen().grabWindow(overlay.winId()).toImage()
+        assert not pixels.isNull()
+        dpr = pixels.devicePixelRatio()
+        point = second.mapTo(overlay, QPoint(6, second.height() // 2))
+        assert pixels.pixelColor(round(point.x() * dpr), round(point.y() * dpr)) == QColor("#9296cc")
+    finally:
+        plugin.ctx.release()
+        hud.on_deactivate()
+        ctx.release()
+        delete_qobjects(widget, overlay, plugin, hud, manager, monitor)
 
 
 def test_hud_local_time_switch_updates_waiting_and_active_status(
