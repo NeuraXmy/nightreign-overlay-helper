@@ -23,6 +23,7 @@ from nightreign_overlay.plugins.map_detect import plugin as module
 from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
 from nightreign_overlay.plugins.map_detect.detector import MapDetectResult
 from nightreign_overlay.plugins.map_detect.manual_catalog import PoiChoice
+from nightreign_overlay.plugins.map_detect.overlay import MapOverlayState
 from nightreign_overlay.plugins.map_detect.plugin import MapDetectPlugin, MatchFlag, _Job
 from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
@@ -610,6 +611,60 @@ def test_controls_scale_every_dimension_proportionally(maps, monkeypatch, scale)
     assert controls.candidate_index.height() == round(29 * factor)
     assert controls.previous_candidate.iconSize().height() == round(16 * factor)
     assert controls.row.spacing() == round(8 * factor)
+
+
+def test_overlay_styles_only_update_when_needed_and_keep_live_labels(maps, monkeypatch):
+    plugin, _, _, _ = maps
+    plugin.on_activate()
+    overlay = plugin._overlay
+    assert overlay is not None
+    overlay._timer.stop()  # Drive each tick explicitly.
+    labels = (overlay.map_pattern_label, overlay.crystal_layout_label, overlay.match_time_label)
+    styles = []
+    for label in labels:
+        setter = label.setStyleSheet
+
+        def record(style, *, setter=setter):
+            styles.append(style)
+            setter(style)
+
+        monkeypatch.setattr(label, "setStyleSheet", record)
+
+    overlay.set_map_region(QRect(0, 0, 750, 750))
+    overlay._tick()
+    assert len(styles) == 3
+    size = max(8, 24 * overlay.height() // 750)
+    assert all(label.styleSheet() == f"color: white; font-size: {size}px;" for label in labels)
+    overlay._tick()
+    assert len(styles) == 3
+
+    overlay.update_ui_state(
+        MapOverlayState(
+            opacity=1.0,
+            map_pattern_matching=True,
+            display_crystal_layout=True,
+            overlay_images=[Image.new("RGBA", (8, 8))],
+        )
+    )
+    for _ in range(10):
+        overlay._tick()
+    assert overlay.isVisible()
+    assert all(label.text() for label in labels)
+    assert len(styles) == 3
+    overlay.set_suppressed(True)
+    assert not overlay.isVisible()
+    overlay.set_suppressed(False)
+    assert overlay.isVisible()
+
+    overlay.set_map_region(QRect(0, 0, 400, 400))
+    overlay._tick()
+    assert len(styles) == 6
+    assert all(label.styleSheet() == styles[-1] for label in labels)
+    # A stylesheet replaced externally should be restored even at the same size.
+    labels[-1].setStyleSheet("color: black;")
+    overlay._tick()
+    assert len(styles) == 8
+    assert labels[-1].styleSheet() == labels[0].styleSheet()
 
 
 def test_controls_crystals_only_when_applicable_and_no_results_disable_cycling(maps, monkeypatch):

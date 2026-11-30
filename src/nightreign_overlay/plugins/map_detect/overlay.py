@@ -342,7 +342,6 @@ class MapInfoOverlay(OverlayWindow):
                 "overlay.result", index=self.map_pattern_idx + 1, total=len(self.overlay_images)
             )
         self.map_pattern_label.setText(map_pattern_text)
-        self.map_pattern_label.setStyleSheet(f"color: white; font-size: {font_size}px;")
 
         # 更新水晶布局标签
         crystal_layout_text = ""
@@ -354,7 +353,6 @@ class MapInfoOverlay(OverlayWindow):
                 crystal_layout_text += f"{self.crystal_layout_idx}"
             crystal_layout_text += f"/{len(self.crystal_layout_imgs) - 1}"
         self.crystal_layout_label.setText(crystal_layout_text)
-        self.crystal_layout_label.setStyleSheet(f"color: white; font-size: {font_size}px;")
 
         # 更新识别时间标签
         match_time_text = ""
@@ -367,7 +365,11 @@ class MapInfoOverlay(OverlayWindow):
                 "overlay.elapsed", elapsed=get_readable_timedelta(timedelta(seconds=elapsed), self._tr)
             )
         self.match_time_label.setText(match_time_text)
-        self.match_time_label.setStyleSheet(f"color: white; font-size: {font_size}px;")
+
+        style = f"color: white; font-size: {font_size}px;"
+        for label in (self.map_pattern_label, self.crystal_layout_label, self.match_time_label):
+            if label.styleSheet() != style:
+                label.setStyleSheet(style)
 
         # 更新透明度
         threshold = 0.01
