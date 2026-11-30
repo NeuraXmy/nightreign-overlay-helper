@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -85,3 +88,39 @@ def test_entrypoint_exits_before_application_bootstrap(monkeypatch, exit_code):
 
     monkeypatch.setattr(elevation, "ensure_administrator", lambda: exit_code)
     assert entrypoint.main() == exit_code
+
+
+@pytest.mark.parametrize(
+    "platform,override,expected",
+    [
+        ("win32", {}, "1"),
+        ("win32", {"OPENBLAS_NUM_THREADS": "4"}, "4"),
+        ("win32", {"OMP_NUM_THREADS": "6"}, None),
+        ("darwin", {}, None),
+    ],
+)
+def test_entrypoint_defaults_openblas_only_on_windows_and_preserves_overrides(
+    monkeypatch, platform, override, expected
+):
+    from nightreign_overlay import __main__ as entrypoint
+
+    monkeypatch.setattr(elevation, "ensure_administrator", lambda: None)
+    monkeypatch.setattr(entrypoint.sys, "platform", platform)
+    for key in (
+        "OPENBLAS_NUM_THREADS",
+        "OPENBLAS_DEFAULT_NUM_THREADS",
+        "GOTO_NUM_THREADS",
+        "OMP_NUM_THREADS",
+    ):
+        monkeypatch.setenv(key, "unused")
+        monkeypatch.delenv(key)
+    for key, value in override.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setitem(sys.modules, "qfluentwidgets", SimpleNamespace())
+
+    def run(_):
+        assert os.environ.get("OPENBLAS_NUM_THREADS") == expected
+        return 0
+
+    monkeypatch.setitem(sys.modules, "nightreign_overlay.app", SimpleNamespace(run=run))
+    assert entrypoint.main() == 0

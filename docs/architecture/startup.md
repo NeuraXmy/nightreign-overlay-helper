@@ -4,11 +4,13 @@
 
 管理应用从进程启动到退出的完整生命周期，包括命令行解析、单实例锁、核心服务构造、插件加载、主窗口与托盘显示、有序退出与重启。
 
+Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线程相关的专用内存提交；用户已有的 OpenBLAS、GOTO 或 OpenMP 线程环境设置优先。这不调整 OpenCV 或 ONNX Runtime 的线程数。
+
 ## 关键文件
 
 | 文件 | 职责 |
 |------|------|
-| [`src/nightreign_overlay/__main__.py`](../../src/nightreign_overlay/__main__.py) | Windows 管理员权限检查、屏蔽 qfluentwidgets 启动横幅，调用 `app.run()` |
+| [`src/nightreign_overlay/__main__.py`](../../src/nightreign_overlay/__main__.py) | Windows 管理员权限检查、在 Qt/NumPy 导入前配置 OpenBLAS 默认并行度、屏蔽 qfluentwidgets 启动横幅，调用 `app.run()` |
 | [`src/nightreign_overlay/platforms/elevation.py`](../../src/nightreign_overlay/platforms/elevation.py) | 使用 Windows UAC 请求管理员权限，处理取消与启动失败 |
 | [`src/nightreign_overlay/platforms/shell.py`](../../src/nightreign_overlay/platforms/shell.py) | 在 Qt 创建窗口前设置稳定的 Windows 任务栏 AppUserModelID |
 | [`src/nightreign_overlay/app.py`](../../src/nightreign_overlay/app.py) | `Application` 类：构造所有长生命周期对象、连接信号、启动、退出、重启 |
