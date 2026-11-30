@@ -39,6 +39,7 @@ log = get_logger(__name__)
 
 CV2_RESIZE_METHOD = cv2.INTER_CUBIC
 PIL_RESAMPLE_METHOD = Image.Resampling.BICUBIC
+_GC_DRAW_INTERVAL = 5
 
 
 def open_pil_image(path: str, size: tuple[int, int] | None = None) -> Image.Image:
@@ -381,6 +382,7 @@ class MapDetector:
         # 地图信息
         self.info = load_default_map_info(localized.language)
 
+        self._draws_since_gc = 0
         self._poi_cnn: PoiCnn | None = None
         self._last_debug_images: dict[str, np.ndarray] = {}
 
@@ -1343,7 +1345,11 @@ class MapDetector:
                     overlay_img = self._draw_overlay_image(result, draw_size, i)
                     ret.overlay_images.append(overlay_img)
                     ret.patterns.append(result.pattern)
-                    gc.collect()
+                    # Count across matches: a default batch only has three candidates.
+                    self._draws_since_gc += 1
+                    if self._draws_since_gc == _GC_DRAW_INTERVAL:
+                        self._draws_since_gc = 0
+                        gc.collect()
                 except Exception as e:
                     log.error(f"MapDetector: Draw overlay image of pattern {result.pattern.id} failed: {e}")
 

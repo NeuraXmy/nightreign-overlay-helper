@@ -613,6 +613,36 @@ def test_controls_scale_every_dimension_proportionally(maps, monkeypatch, scale)
     assert controls.row.spacing() == round(8 * factor)
 
 
+def test_automatic_map_draw_collects_once_per_five_successful_candidates(monkeypatch):
+    detector = detector_module.MapDetector()
+    patterns = detector.info.patterns[:4]
+    candidates = [detector_module.MapPatternMatchResult(pattern, None, 0, 0) for pattern in patterns]
+    monkeypatch.setattr(detector, "_match_nightlord", lambda *_: (None, 0.0))
+    monkeypatch.setattr(detector, "_match_map_pattern", lambda *_, **__: candidates)
+    successful = 0
+    collected = []
+
+    def draw(result, *_):
+        nonlocal successful
+        if result.pattern is patterns[0]:
+            raise ValueError("bad candidate")
+        successful += 1
+        return Image.new("RGBA", (1, 1))
+
+    monkeypatch.setattr(detector, "_draw_overlay_image", draw)
+    monkeypatch.setattr(
+        detector_module, "gc", type("GC", (), {"collect": lambda: collected.append(successful)})
+    )
+    param = detector_module.MapDetectParam(
+        map_region=(0, 0, 8, 8), img=np.zeros((8, 8, 3), np.uint8), do_match_pattern=True
+    )
+    for _ in range(4):
+        result = detector.detect(param)
+        assert result.patterns == patterns[1:]
+        assert len(result.overlay_images) == 3
+    assert collected == [5, 10]
+
+
 def test_overlay_styles_only_update_when_needed_and_keep_live_labels(maps, monkeypatch):
     plugin, _, _, _ = maps
     plugin.on_activate()
