@@ -28,7 +28,7 @@ from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, Set
 from nightreign_overlay.core.game_window import ForegroundPolicy
 from nightreign_overlay.core.screens import capture_origin
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
-from nightreign_overlay.plugins.capture.api import CaptureApi, CaptureSetupApi, FrameCaptured, make_frame
+from nightreign_overlay.plugins.capture.api import CaptureApi, CaptureSetupApi, FrameCaptured
 from nightreign_overlay.plugins.capture.config import CaptureConfig
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
 from nightreign_overlay.plugins.region.api import RegionApi, RegionStatus
@@ -487,7 +487,6 @@ class _CaptureWorker(QObject):
     @pyqtSlot(int, int, str, str, bool)
     def grab(self, request_id: int, generation: int, mode: str, process: str, hdr: bool) -> None:
         frame = None
-        method = ""
         key = (mode, process)
         if self._request_key != key:
             self.close()
@@ -526,9 +525,9 @@ class _CaptureWorker(QObject):
                 self._waiting = False
                 self._retry_at = 0.0
                 self._retry_delay = 1.0
-                # Detached copy: nothing on this thread references the frame after it is emitted.
-                method = self._selected_method(mode)
-                frame = make_frame(image, hdr=hdr, capture_method=method)
+                # All backends return an owned snapshot. Hand it off without copying the pixels
+                # again; producers and consumers must not mutate the image after publication.
+                frame = FrameCaptured(image, time.monotonic(), hdr, self._selected_method(mode))
         self.grabbed.emit(request_id, generation, frame)
 
     def _selected_method(self, mode: str) -> str:
@@ -537,6 +536,7 @@ class _CaptureWorker(QObject):
         return getattr(self._backend, "selected_method", None) or ""
 
     def _grab(self, mode: str, process: str) -> QImage | None:
+        """Get a fresh, owned image that remains valid after the next grab or backend close."""
         key = (mode, process)
         if self._backend_key != key:
             self._close_backend()

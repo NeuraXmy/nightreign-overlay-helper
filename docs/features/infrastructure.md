@@ -84,6 +84,7 @@ make_frame(image, hdr=...) → queued 回传 GUI 线程 → 发布 FrameCaptured
 - `request_frame()` 提交与结果回传都检查 `ForegroundPolicy.detection_allowed`，回调始终在 GUI 线程执行。
 - mss/Maa 后端的创建、截图和关闭全部位于专用截图线程；GUI 线程只管理定时器和结果。
 - 帧流最多保留一个在途请求；切换模式以 generation 丢弃旧结果、释放旧后端并清空缓存。
+- 截图后端返回独立拥有像素的 `QImage`，工作线程直接移交该图像，不重复复制整帧。`FrameCaptured.image` 对所有订阅者及 `latest_frame()` 是共享只读数据；需要修改时用 `crop_rgb()` 或另行拷贝。
 - Windows `mss` 整帧使用 `QImage.offset()` 记录物理桌面原点，兼容负坐标副屏。
 - macOS 关闭 nominal-resolution 选项，逐屏抓取原生像素并合成共享帧；需要显式选择“兼容 (mss)”模式。
 - macOS 的屏幕原点按桌面最大 DPR 放置，屏内坐标按本屏 DPR 缩放；`core/screens.py` 统一标定、预览和地图/血条悬浮窗的转换。

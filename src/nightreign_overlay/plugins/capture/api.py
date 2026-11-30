@@ -28,7 +28,11 @@ _HDR_GAMMA = 2.2
 
 @dataclass(frozen=True)
 class FrameCaptured:
-    """One immutable snapshot published once for a capture tick.
+    """One shared snapshot published once for a capture tick.
+
+    Treat ``image`` as read-only despite QImage's mutable API: the same object is delivered
+    to multiple subscribers and exposed by ``latest_frame()``. For editing, use ``crop_rgb``
+    or make a private ``QImage.copy()``. Publishers must own the backing pixels.
 
     ``hdr`` mirrors the shared "HDR image processing" setting at capture time. The image itself is left
     untouched: like the legacy app, each detector chooses its own processing (e.g. :func:`hdr_to_sdr`

@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from PyQt6.QtCore import QEventLoop, QThread, QTimer
+from PyQt6.QtCore import QEventLoop, QPoint, QThread, QTimer
 from PyQt6.QtGui import QImage
 
 from nightreign_overlay.core.events import EventBus
@@ -126,6 +126,23 @@ def test_selected_mss_mode_uses_mss_backend(plugin, monkeypatch):
     assert frame is not None
     assert frame.image.pixelColor(0, 0).name() == "#112233"
     assert opened == [True]
+
+
+def test_worker_publishes_owned_image_without_a_second_copy(plugin, monkeypatch):
+    old_image = QImage(2, 2, QImage.Format.Format_RGB32)
+    old_image.fill(0xFF112233)
+    old_image.setOffset(QPoint(-2, 5))
+    new_image = QImage(2, 2, QImage.Format.Format_RGB32)
+    new_image.fill(0xFF445566)
+    images = iter((old_image, new_image))
+    monkeypatch.setattr(capture._CaptureWorker, "_grab", lambda *_: next(images))
+
+    old_frame = _request(plugin)
+    assert old_frame.image is old_image
+    assert _request(plugin).image is new_image
+    plugin.on_deactivate()
+    assert old_frame.image.offset() == QPoint(-2, 5)
+    assert old_frame.image.pixelColor(0, 0).name() == "#112233"
 
 
 def test_capture_test_pauses_requests_without_publishing_test_frames(plugin, monkeypatch):
