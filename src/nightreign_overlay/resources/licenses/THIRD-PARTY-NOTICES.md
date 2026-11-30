@@ -50,12 +50,13 @@ continue to apply to those components.
 - Bundled as the prebuilt `MaaWin32Screencap.dll` (Windows x64) that the
   application loads at runtime. First distributed with the upstream PR #23
   migration (`3c427af`); the DLL remains a separate LGPL work.
-- The distributed DLL carries changes ahead of upstream MaaFramework:
-  the `ensure_window_on_screen` fix (anchoring to the full monitor rect
-  and skipping borderless fullscreen windows), maintained in the
-  extraction repository
-  <https://codeberg.org/AbyssRei/MaaWin32Screencap> (commits `f9e7fae`,
-  `b0e45dd`). Corresponding source for the DLL is available there.
+- The DLL is built from the [exact upstream source archive](https://codeberg.org/AbyssRei/MaaWin32Screencap/archive/b0e45dd8df85df3381b306ea4701eb2e8891d23c.zip)
+  (commit `b0e45dd8df85df3381b306ea4701eb2e8891d23c`). This includes the
+  `ensure_window_on_screen` fix for borderless fullscreen windows.
+- The local `native/MaaWin32Screencap/quiet-capture-logging.patch` in the
+  application's corresponding source archive removes two repetitive
+  nonfatal messages. Rebuild instructions are in `native/MaaWin32Screencap/README.md`.
+  The upstream archive plus this patch is the corresponding source for the DLL.
 
 ## SteamP2PInfo and P2P helper components
 

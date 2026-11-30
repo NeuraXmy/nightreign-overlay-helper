@@ -12,6 +12,8 @@ PyQt6-Fluent-Widgets 和 PyQt6 采用 GPLv3。AGPLv3 第 13 条允许与 GPLv3
   两个 GPL 完整文本、SteamP2PInfo MIT 文本、第三方声明与中英文源码说明。
 - `native/licenses/` 与 `native/THIRD-PARTY-NOTICES.txt`：联机辅助程序的
   MIT 许可证及声明。查看器中的 SteamP2PInfo 文本必须与此处一致。
+- [`native/MaaWin32Screencap/`](../../../native/MaaWin32Screencap/README.md)：截图 DLL 的固定上游源码、
+  本地补丁和重建说明；项目源码附件包含补丁，程序内第三方声明链接固定上游源码。
 - `scripts/prepare_release_licenses.py`：在 Windows 主程序构建后整理
   发布材料，再由 CI 以 `--check` 离线复核。
 

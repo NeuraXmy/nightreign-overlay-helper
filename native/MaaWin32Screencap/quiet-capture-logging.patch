@@ -1,0 +1,26 @@
+diff --git a/include/MaaWin32Screencap/HwndUtils.hpp b/include/MaaWin32Screencap/HwndUtils.hpp
+index 2001595..e182ea6 100644
+--- a/include/MaaWin32Screencap/HwndUtils.hpp
++++ b/include/MaaWin32Screencap/HwndUtils.hpp
+@@ -117 +116,0 @@ inline bool ensure_window_on_screen(HWND hwnd)
+-        LogDebug << "Skip ensure_window_on_screen: fullscreen window matches monitor";
+diff --git a/source/DesktopDupWindowScreencap.cpp b/source/DesktopDupWindowScreencap.cpp
+index ba9fb28..a932992 100644
+--- a/source/DesktopDupWindowScreencap.cpp
++++ b/source/DesktopDupWindowScreencap.cpp
+@@ -18,3 +18,2 @@ std::optional<Image> DesktopDupWindowScreencap::screencap()
+-    if (!ensure_foreground_with_cooldown(hwnd_)) {
+-        LogWarn << "Failed to ensure foreground window before screencap";
+-    }
++    // Background capture is still attempted if Windows will not grant foreground focus.
++    ensure_foreground_with_cooldown(hwnd_);
+diff --git a/source/ScreenDCScreencap.cpp b/source/ScreenDCScreencap.cpp
+index 68e30c9..414fda5 100644
+--- a/source/ScreenDCScreencap.cpp
++++ b/source/ScreenDCScreencap.cpp
+@@ -16,3 +16,2 @@ std::optional<Image> ScreenDCScreencap::screencap()
+-    if (!ensure_foreground_with_cooldown(hwnd_)) {
+-        LogWarn << "Failed to ensure foreground window before screencap";
+-    }
++    // Background capture is still attempted if Windows will not grant foreground focus.
++    ensure_foreground_with_cooldown(hwnd_);
