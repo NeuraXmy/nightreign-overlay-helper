@@ -18,6 +18,16 @@ def _frame(name: str) -> np.ndarray:
         return np.array(image.convert("RGB"))
 
 
+def test_both_material_sessions_keep_parallelism_without_idle_spinning():
+    model = material.MaterialModel()
+
+    for session in (model._material, model._cap):
+        options = session.get_session_options()
+        assert options.intra_op_num_threads == 2
+        assert options.inter_op_num_threads == 1
+        assert options.get_session_config_entry("session.intra_op.allow_spinning") == "0"
+
+
 def test_material_tracker_reuses_the_current_frames_section(monkeypatch):
     image = np.zeros((18, 120, 3), np.uint8)
     image[6:12, 4:32] = (200, 30, 30)

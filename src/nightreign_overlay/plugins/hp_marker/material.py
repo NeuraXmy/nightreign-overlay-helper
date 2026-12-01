@@ -88,6 +88,8 @@ class MaterialModel:
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
+        # Capture frames are spaced apart; keep parallel inference without polling between jobs.
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         root = Path(__file__).with_name("data") if model_dir is None else model_dir
         self._material = ort.InferenceSession(
             str(root / "material_v1.onnx"), sess_options=options, providers=["CPUExecutionProvider"]
