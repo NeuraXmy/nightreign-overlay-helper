@@ -5,8 +5,26 @@ import pytest
 from benchmark.benchmark_full_map import EXCLUDED_CAPTURES, benchmark
 from PIL import Image, ImageEnhance, ImageFilter
 
-from nightreign_overlay.plugins.map_detect.detector import MapDetector, MapDetectParam
-from tests.support.paths import MAP_CAPTURE_DIR
+from nightreign_overlay.plugins.capture.api import normalize_image
+from nightreign_overlay.plugins.map_detect.detector import MapDetector, MapDetectParam, _shadow_percentile
+from tests.support.paths import MAP_CAPTURE_DIR, PROJECT_ROOT
+
+
+@pytest.mark.parametrize("size", [1, 2, 8, 12, 101, 160])
+def test_shadow_percentile_matches_numpy_for_quantized_channels(size):
+    rng = np.random.default_rng(42)
+    rgb = rng.choice(np.array([0, 39, 40, 95, 96, 97, 151, 152, 153, 255], np.uint8), (size, size, 3))
+    expected = np.percentile(rgb.reshape(-1, 3), 1, axis=0)
+    np.testing.assert_array_equal(_shadow_percentile(rgb), expected)
+
+
+@pytest.mark.parametrize("delta", [-1, 0, 1])
+def test_shadow_percentile_interpolates_at_the_darkness_and_tint_cutoffs(delta):
+    rgb = np.full((160, 160, 3), [98, 152, 153], dtype=np.uint8)
+    rgb[1:].reshape(-1, 3)[: 256 + delta] = [96, 152, 153]
+    rgb[:1].reshape(-1, 3)[:1] = [255, 96, 97]
+    expected = np.percentile(rgb.reshape(-1, 3), 1, axis=0)
+    np.testing.assert_array_equal(_shadow_percentile(rgb), expected)
 
 
 @pytest.fixture(scope="module")
@@ -74,6 +92,22 @@ def test_full_map_accepts_additional_enhancement_factors(path):
     for name, enhanced in images:
         error = detector._match_full_map(np.array(enhanced))
         assert error <= detector.config.full_map_error_threshold, (name, error)
+
+
+@pytest.mark.parametrize("name", ["game.png", "game2.png"])
+@pytest.mark.parametrize("hdr", [False, True], ids=["raw", "hdr-normalized"])
+def test_full_map_rejects_real_gameplay_crops_without_a_map(name, hdr):
+    # Reuse real non-map scenes from the self-down detector's background captures.
+    # Three crops from one image are not three independent recordings.
+    with Image.open(PROJECT_ROOT / "tests/data/entertainment/self_down" / name) as source:
+        image = np.asarray(source.convert("RGB"))
+    detector = MapDetector()
+    side = min(image.shape[:2])
+    for left in (0, (image.shape[1] - side) // 2, image.shape[1] - side):
+        crop = image[:, left : left + side]
+        if hdr:
+            crop = normalize_image(crop)
+        assert detector._match_full_map(crop) > detector.config.full_map_error_threshold, (name, left)
 
 
 @pytest.mark.parametrize("value", [0, 64, 128, 255])

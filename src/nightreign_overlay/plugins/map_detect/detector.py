@@ -373,6 +373,24 @@ class MapDetectResult:
     debug_images: dict[str, np.ndarray] | None = None
 
 
+def _shadow_percentile(rgb: np.ndarray) -> np.ndarray:
+    """First percentile per channel, with the same linear interpolation as NumPy."""
+    if rgb.dtype != np.uint8:
+        return np.percentile(rgb.reshape(-1, 3), 1, axis=0)
+    rank = (rgb.shape[0] * rgb.shape[1] - 1) * 0.01
+    lower = int(rank)
+    fraction = rank - lower
+    upper = lower + bool(fraction)
+    shadows = np.empty(3, dtype=np.float64)
+    for channel in range(3):
+        counts = cv2.calcHist([rgb], [channel], None, [256], [0, 256]).ravel()
+        low, high = np.searchsorted(counts.cumsum(), (lower, upper), side="right")
+        delta = high - low
+        # Match NumPy's lerp order on both sides of the midpoint, including threshold ties.
+        shadows[channel] = low + delta * fraction if fraction < 0.5 else high - delta * (1 - fraction)
+    return shadows
+
+
 def _terrain_ncc_vector(image: np.ndarray) -> np.ndarray:
     margin = MATCH_EARTH_SHIFTING_SIZE[0] // 8
     resized = cv2.resize(image, MATCH_EARTH_SHIFTING_SIZE, interpolation=CV2_RESIZE_METHOD)
@@ -435,7 +453,7 @@ class MapDetector:
         if img.ndim != 3 or img.shape[2] != 3 or min(img.shape[:2]) < 5:
             return float("inf")
         thumbnail = cv2.resize(img, (160, 160), interpolation=cv2.INTER_AREA)
-        shadows = np.percentile(thumbnail.reshape(-1, 3), 1, axis=0)
+        shadows = _shadow_percentile(thumbnail)
         # Broad limits on shadow level and channel imbalance, not a palette match.
         # Keep these in the original intensity range: normalization would erase
         # the evidence of a bright or strongly colored compositing background.
