@@ -19,6 +19,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage, QPainter
@@ -40,6 +41,9 @@ from nightreign_overlay.ui.components import (
     SettingSection,
     SettingsPanel,
 )
+
+if TYPE_CHECKING:
+    from nightreign_overlay.plugins.capture.win32 import Manager
 
 FrameCallback = Callable[[FrameCaptured | None], None]
 
@@ -647,7 +651,7 @@ class _MaaCapture:
         self._mode = mode
         self._process = process
         self.selected_method: str | None = None
-        self._manager: object | None = None
+        self._manager: Manager | None = None
         self._hwnd: int | None = None
 
     def connect(self) -> None:
@@ -693,16 +697,13 @@ class _MaaCapture:
         if self._manager is None:
             return None
         before = self._geometry()
-        info = self._manager.screencap()  # type: ignore[union-attr]
-        if info is None or info.channels not in (3, 4):
+        image = self._manager.screencap()
+        if image is None:
             return None
         after = self._geometry()
         # A window moving/resizing during a grab has no reliable desktop origin; retry next tick.
         if before != after or after[2] <= 0 or after[3] <= 0:
             return None
-        # Desktop/window buffers use BGRX; an unused zero alpha byte must not hide captured pixels.
-        image_format = QImage.Format.Format_BGR888 if info.channels == 3 else QImage.Format.Format_RGB32
-        image = QImage(info.data, info.width, info.height, info.step, image_format).copy()
         # The DLL captures the client area. Normalize any backend/DPI scaling to native desktop pixels.
         if image.size().width() != after[2] or image.size().height() != after[3]:
             image = image.scaled(after[2], after[3], Qt.AspectRatioMode.IgnoreAspectRatio)
@@ -724,7 +725,7 @@ class _MaaCapture:
 
     def close(self) -> None:
         if self._manager is not None:
-            self._manager.close()  # type: ignore[union-attr]
+            self._manager.close()
             self._manager = None
         self._hwnd = None
 

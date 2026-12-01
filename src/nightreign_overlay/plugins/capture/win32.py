@@ -1,4 +1,4 @@
-"""Small, dependency-free MaaWin32Screencap binding used only on Windows."""
+"""Win32 capture bindings and ownership of Maa screenshot pixels."""
 
 from __future__ import annotations
 
@@ -8,8 +8,10 @@ import os
 import time
 from collections.abc import Callable
 from ctypes import wintypes
-from dataclasses import dataclass
 from pathlib import Path
+
+from PyQt6 import sip
+from PyQt6.QtGui import QImage
 
 
 class _ImageBuffer(ctypes.Structure):
@@ -20,15 +22,6 @@ class _ImageBuffer(ctypes.Structure):
         ("channels", ctypes.c_int32),
         ("step", ctypes.c_int32),
     ]
-
-
-@dataclass(frozen=True)
-class ImageInfo:
-    width: int
-    height: int
-    channels: int
-    step: int
-    data: bytes
 
 
 class ScreencapMethod(enum.IntFlag):
@@ -95,15 +88,24 @@ class Manager:
     def connect(self) -> bool:
         return bool(self._dll.MaaWSManagerConnect(self._handle))
 
-    def screencap(self) -> ImageInfo | None:
+    def screencap(self) -> QImage | None:
+        """Return an owned image; use the handle only from its capture thread."""
         buffer = _ImageBuffer()
         if not self._dll.MaaWSManagerScreencap(self._handle, ctypes.byref(buffer)):
             return None
-        row_size = buffer.step if buffer.step > 0 else buffer.width * buffer.channels
-        if not buffer.data or buffer.width <= 0 or buffer.height <= 0:
+        if not buffer.data or buffer.width <= 0 or buffer.height <= 0 or buffer.channels not in (3, 4):
             return None
-        data = ctypes.string_at(buffer.data, row_size * buffer.height)
-        return ImageInfo(buffer.width, buffer.height, buffer.channels, row_size, data)
+        minimum_stride = buffer.width * buffer.channels
+        stride = buffer.step if buffer.step > 0 else minimum_stride
+        if stride < minimum_stride:
+            return None
+        # Desktop/window buffers use BGRX; ignore the unused alpha byte.
+        image_format = QImage.Format.Format_BGR888 if buffer.channels == 3 else QImage.Format.Format_RGB32
+        # Maa owns and may reuse this buffer on the next grab. The pointer and its
+        # QImage wrapper never leave this call; copy directly into Qt-owned pixels.
+        address = ctypes.cast(buffer.data, ctypes.c_void_p).value
+        image = QImage(sip.voidptr(address), buffer.width, buffer.height, stride, image_format).copy()
+        return image if not image.isNull() else None
 
     def close(self) -> None:
         if not self._handle:

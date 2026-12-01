@@ -37,11 +37,8 @@ def test_dll_window_pixels_map_to_global_calibration(tmp_path, monkeypatch, mode
     (tmp_path / "native" / "MaaWin32Screencap.dll").touch()
     image = QImage(64, 48, QImage.Format.Format_RGB32)
     image.fill(0x12AB56)
-    data = bytearray(_shot(image).bgra)
-    data[3::4] = bytes(64 * 48)  # BGRX alpha is unspecified, including all-zero buffers.
-    info = SimpleNamespace(data=bytes(data), width=64, height=48, step=64 * 4, channels=4)
     manager = SimpleNamespace(
-        connect=lambda: True, selected_unit_name=lambda: mode, screencap=lambda: info, close=lambda: None
+        connect=lambda: True, selected_unit_name=lambda: mode, screencap=image.copy, close=lambda: None
     )
 
     # A callable factory exposes the same method masks as the ctypes manager.
@@ -73,6 +70,58 @@ def test_dll_window_pixels_map_to_global_calibration(tmp_path, monkeypatch, mode
         assert backend.grab() is None
     finally:
         backend.close()
+
+
+@pytest.mark.parametrize("channels,padding", [(3, 0), (3, 3), (3, 7), (4, 0), (4, 4)])
+def test_maa_copies_pixels_before_native_reuse_and_close(channels, padding):
+    width, height = 3, 2
+    stride = width * channels + padding
+    # Two rows have different colours, so interpreting padding as pixels would fail.
+    rows = [
+        bytes((0x33, 0x22, 0x11, 0)[:channels]) * width + bytes(padding),
+        bytes((0xA3, 0xA2, 0xA1, 0)[:channels]) * width + bytes(padding),
+    ]
+    pixels = (ctypes.c_ubyte * (stride * height)).from_buffer_copy(b"".join(rows))
+
+    def grab(_handle, output):
+        info = ctypes.cast(output, ctypes.POINTER(win32._ImageBuffer)).contents
+        info.data = ctypes.cast(pixels, ctypes.POINTER(ctypes.c_ubyte))
+        info.width, info.height, info.channels, info.step = width, height, channels, stride
+        return 1
+
+    manager = win32.Manager.__new__(win32.Manager)
+    manager._handle = 1
+    manager._dll = SimpleNamespace(
+        MaaWSManagerScreencap=grab,
+        MaaWSManagerInactive=lambda _: None,
+        MaaWSManagerDestroy=lambda _: ctypes.memset(pixels, 0, ctypes.sizeof(pixels)),
+    )
+    first = manager.screencap()
+    assert first is not None
+    ctypes.memset(pixels, 0x56, ctypes.sizeof(pixels))
+    second = manager.screencap()
+    assert second is not None
+    manager.close()
+    # The fake DLL clears its buffer on close; the returned images must not alias it.
+    assert first.pixelColor(2, 0) == QColor(0x11, 0x22, 0x33)
+    assert first.pixelColor(2, 1) == QColor(0xA1, 0xA2, 0xA3)
+    assert second.pixelColor(1, 1) == QColor(0x56, 0x56, 0x56)
+
+
+@pytest.mark.parametrize("channels,stride", [(2, 6), (3, 8), (4, 11)])
+def test_maa_rejects_unsupported_channels_or_short_stride(channels, stride):
+    pixels = (ctypes.c_ubyte * 24)()
+
+    def grab(_handle, output):
+        info = ctypes.cast(output, ctypes.POINTER(win32._ImageBuffer)).contents
+        info.data = ctypes.cast(pixels, ctypes.POINTER(ctypes.c_ubyte))
+        info.width, info.height, info.channels, info.step = 3, 2, channels, stride
+        return 1
+
+    manager = win32.Manager.__new__(win32.Manager)
+    manager._handle = 1
+    manager._dll = SimpleNamespace(MaaWSManagerScreencap=grab)
+    assert manager.screencap() is None
 
 
 @pytest.mark.parametrize("success", [True, False])
