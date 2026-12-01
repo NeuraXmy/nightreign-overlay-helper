@@ -169,6 +169,44 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -X faulthandler -m pytest tests/ui/te
 
 多屏测试是合成数据回归，不能替代操作系统和显卡后端实测。实机诊断使用 `tools/diagnose_capture.py`，步骤与边界见 [多屏截图与 DPI](../../guides/multiscreen-capture.md)。
 
+## 游玩时记录 CPU 和内存（Windows）
+
+本节的工具只用于本地 Windows 测试，不是发布门禁。[实战记录示例](../experiments/windows-gameplay-perf-2026-12-02.md)说明如何核实版本、对齐阶段并解读内存。
+
+从仓库根目录打开 PowerShell。[监控脚本](../../../tools/record_gameplay_perf.ps1) 默认每 5 秒读取一次 Windows 进程计数器，终端显示最新样本，并逐批写入 `.tmp/gameplay-perf/` 下的独立 CSV。脚本不需要 Python、额外模块、屏幕录制或游戏内存读取。若目标显示 `unavailable (exit/access)` 且持续出现，可用管理员 PowerShell 重试。
+
+先退出正在运行的助手（不要只关到托盘），启动采集，再打开要测的版本并游玩。每次采集用不同 `-Label`；结束后在采集窗口按 `Ctrl+C`，再退出助手并换另一版本。以下命令各运行一次，不是同时运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\record_gameplay_perf.ps1 -Label v1.0.6-dev2
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\record_gameplay_perf.ps1 -Label v1.0.6-dev1
+```
+
+- `game` 是 `nightreign.exe`，`overlay` 是助手主程序，`p2p_helper` 是单独记录的联机辅助进程（可能有多个 PID）。如 EXE 改过名，可用 `-GameProcess` 或 `-OverlayProcess` 指定，名称可省略 `.exe`。
+- `cpu_pct` 是两个样本之间的平均 CPU 占用，按整机逻辑 CPU 数归一化；新进程首条记录的 CPU 留空。`working_set_mib` 是驻留物理内存（包含共享页），`private_mib` 是私有提交内存（不等于驻留内存）。未运行或无法读取时留空，不记作零；比较助手主程序时只选 `overlay`，不要直接把多个进程的工作集相加。
+- `-Label` 只是文件标签，不会验证运行版本。开始测试前检查助手「关于」页；分析时用同次助手日志的启动版本、退出时间和 Day 事件对齐 CSV。不要用标签替代版本核对。
+- 两局尽量保持相同的分辨率、帧率上限、截图后端、助手功能和后台应用。比较同一阶段的 `ok` 样本，避免把启动、菜单和对局混在一起。CSV 时间为 UTC，`elapsed_s` 为该次采集开始后的秒数。确认泄漏应跟踪同一 PID 的私有提交基线是否跨局反复抬升，不要只看一次工作集尖峰。
+
+### 助手内存分项快照（Windows）
+
+使用 [快照脚本](../../../tools/record_overlay_memory.ps1)，在同一局、同一个助手进程中记录三个阶段。用 64 位管理员 PowerShell 在仓库根目录运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\record_overlay_memory.ps1 -Label v1.0.6-dev2
+```
+
+确认助手「关于」页版本正确，关闭设置页，然后按三次 **Ctrl+Alt+F9**（每次成功会尝试发出短提示音，终端也会打印 `Saved`）：
+
+1. **`startup`**：助手启动并稳定后，还没进入对局。
+2. **`before-map`**：首次地图识别前；若 Day 1 开始就会自动识别，提前按，不要等到地图已出现。
+3. **`after-map`**：第一次地图识别并绘制完成，等约 5 秒后按。
+
+三次成功后脚本自动退出，把 `.tmp/overlay-memory/` 下这次的目录交给分析即可。热键冲突时用 `-Hotkey F10`；如果全屏模式收不到热键，可用 `-Stage startup`、`-Stage before-map` 或 `-Stage after-map` 各抓一次。单次模式可加 `-DelaySeconds 5`，便于切回游戏；单次输出分别放在不同目录，分析前核对 PID 和启动时间相同。
+
+快照查询操作系统提供的地址区属性与驻留页标记，不读取目标内存内容，不暂停进程，也不查询游戏地址空间。等待热键时不会后台扫描。JSON 记录进程工作集和私有提交量，以及 `image`（EXE、DLL）、`mapped`（映射文件或节）、`private`（私有分配）和 `other` 的页分类。`by_image`、`by_mapped_file` 分别细分前两个类别，只记录文件名，不记录完整路径或内存地址。分类在短时间内逐区查询，可能和前后工作集计数略有出入；`CommittedRegionBytes` 不等于进程私有提交量。无法从这些计数区分同一私有区内的 Qt、Python、ONNX 分配，也不包含 GPU 显存统计。
+
+`.tmp/` 下的 CSV、快照和原始应用日志均不提交。快照中的映射文件名也可能含本机标识，分享前检查或脱敏。
+
 ## 约束与新增测试
 
 - Qt 测试在 `QT_QPA_PLATFORM=offscreen` 下运行。
