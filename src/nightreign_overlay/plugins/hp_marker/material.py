@@ -28,8 +28,9 @@ def _section(image: np.ndarray, scanline_y: int | None) -> tuple[int, int] | Non
     height, width = image.shape[:2]
     if height < 10 or width < 100 or (scanline_y is not None and not 0 <= scanline_y < height):
         return None
-    chroma = np.ptp(image.astype(np.float32), axis=2)
-    scores = np.quantile(chroma[:, 4:32], 0.75, axis=1)
+    # Only the calibrated left fill is used to find the vertical section.
+    chroma = np.ptp(image[:, 4:32].astype(np.float32), axis=2)
+    scores = np.quantile(chroma, 0.75, axis=1)
     reference = float(scores.max() if scanline_y is None else scores[scanline_y])
     rows = np.flatnonzero(scores > max(12, 0.5 * reference))
     if not len(rows):
@@ -171,6 +172,16 @@ def estimate_material_boundary(
     section = _section(image, scanline_y)
     if section is None:
         return None
+    return _estimate_in_section(image, section, scanline_y, bar_height, model)
+
+
+def _estimate_in_section(
+    image: np.ndarray,
+    section: tuple[int, int],
+    scanline_y: int | None,
+    bar_height: int | None,
+    model: MaterialModel | None,
+) -> MaterialBoundary | None:
     if bar_height is not None and bar_height < 4:
         return None
     top, bottom = section
@@ -210,14 +221,13 @@ class MaterialHpDetector:
             self._shape, self._scanline_y = image.shape, scanline_y
             self._bar_height = bar_height
         self._recent.append(None)
-        if _section(image, scanline_y) is None:
+        section = _section(image, scanline_y)
+        if section is None:
             self._recent.clear()
             return None
         if self._model is None:
             self._model = MaterialModel()
-        result = estimate_material_boundary(
-            image, scanline_y=scanline_y, bar_height=bar_height, model=self._model
-        )
+        result = _estimate_in_section(image, section, scanline_y, bar_height, self._model)
         if result is not None and result.usable is not None:
             self._recent[-1] = result.usable
             votes = [value for value in self._recent if value is not None and abs(value - result.usable) <= 3]

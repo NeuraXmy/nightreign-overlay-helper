@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageEnhance
 
+from nightreign_overlay.plugins.hp_marker import material
 from nightreign_overlay.plugins.hp_marker.config import HpDetectionSettings
 from nightreign_overlay.plugins.hp_marker.detector import HpDetector
 from nightreign_overlay.plugins.hp_marker.material import estimate_material_boundary
@@ -15,6 +16,27 @@ from tests.support.hp_video import VIDEO_ROOT, evaluate_video, hp_footage_annota
 def _frame(name: str) -> np.ndarray:
     with Image.open(VIDEO_ROOT / name) as image:
         return np.array(image.convert("RGB"))
+
+
+def test_material_tracker_reuses_the_current_frames_section(monkeypatch):
+    image = np.zeros((18, 120, 3), np.uint8)
+    image[6:12, 4:32] = (200, 30, 30)
+    assert material._section(image, 9) == (6, 12)
+    calls = []
+    find_section = material._section
+
+    def count_section(pixels, center):
+        calls.append(center)
+        return find_section(pixels, center)
+
+    class Model:
+        def estimate(self, _pixels):
+            return None
+
+    monkeypatch.setattr(material, "_section", count_section)
+    result = material.MaterialHpDetector(Model()).detect(image, scanline_y=9, bar_height=6)
+    assert result == material.MaterialBoundary(6, 12, None, None)
+    assert calls == [9]
 
 
 @pytest.mark.parametrize("interval", [0, 0.05, 0.25])
