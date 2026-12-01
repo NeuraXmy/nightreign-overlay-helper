@@ -7,6 +7,7 @@ import os
 import sys
 from collections.abc import Sequence
 
+import cv2
 from PyQt6.QtCore import QLocale, QObject, QProcess, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
@@ -36,6 +37,7 @@ from nightreign_overlay.ui.theme import app_icon, apply_theme
 from nightreign_overlay.ui.tray import TrayIcon
 
 log = get_logger(__name__)
+_OPENCV_THREAD_LIMIT = 8
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
@@ -240,6 +242,19 @@ class Application(QObject):
         self.config.tray_hint_shown.set(True)
 
 
+def _configure_opencv_threads() -> None:
+    # This is process-wide, not safe to change while capture/detection workers are running.
+    default = cv2.getNumThreads()
+    if default > _OPENCV_THREAD_LIMIT:
+        cv2.setNumThreads(_OPENCV_THREAD_LIMIT)
+    log.info(
+        "OpenCV parallel threads: %d (initial: %d, cap: %d)",
+        cv2.getNumThreads(),
+        default,
+        _OPENCV_THREAD_LIMIT,
+    )
+
+
 def run(argv: Sequence[str]) -> int:
     args = parse_args(argv[1:])
     if args.data_dir:
@@ -265,6 +280,7 @@ def _run_qt(argv: Sequence[str], args: argparse.Namespace) -> int:
         log.info("Another instance is already running; asked it to show itself")
         return 0
 
+    _configure_opencv_threads()
     app = Application(qt_app, instance, args)
     app.start()
     return qt_app.exec()

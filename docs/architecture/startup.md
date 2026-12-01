@@ -4,7 +4,7 @@
 
 管理应用从进程启动到退出的完整生命周期，包括命令行解析、单实例锁、核心服务构造、插件加载、主窗口与托盘显示、有序退出与重启。
 
-Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线程相关的专用内存提交；用户已有的 OpenBLAS、GOTO 或 OpenMP 线程环境设置优先。这不调整 OpenCV 或 ONNX Runtime 的线程数。
+Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线程相关的专用内存提交；用户已有的 OpenBLAS、GOTO 或 OpenMP 线程环境设置优先。OpenCV 的并行度独立设置：获得单实例锁后、创建应用和检测工作线程前，仅当 OpenCV 报告的初始线程数超过 8 时，将其上限设为 8；初始值不超过 8 则保持不变。启动日志记录初始值与生效值。此设置不改变 ONNX Runtime 的线程数。
 
 ## 关键文件
 
@@ -29,6 +29,7 @@ __main__.main()
        ├─ QApplication 创建
        ├─ SingleInstance(APP_ID).acquire()
        │     └─ 若已存在实例：发送激活信号并退出
+       ├─ 限制 OpenCV 初始并行度（最多 8 线程）
        └─ Application(qt_app, instance, args)
             ├─ ConfigStore(settings_file())
             ├─ AppConfig 绑定
