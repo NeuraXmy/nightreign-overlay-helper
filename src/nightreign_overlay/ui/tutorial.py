@@ -65,12 +65,16 @@ def _body_html(markdown: str) -> str:
 
 class TutorialBrowser(MarkdownTextBrowser):
     def __init__(self, services: ServiceRegistry, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+        super().__init__(parent, inline_thumbnails=True)
         self._services = services
         self._sections: list[tuple[str, str, str | None]] = []
         self._expanded: set[int] = set()
         self._base_url = QUrl()
         self._source_url = QUrl()
+        self._scroll_position = (0, 0)
+        self._restore_scroll_timer = QTimer(self)
+        self._restore_scroll_timer.setSingleShot(True)
+        self._restore_scroll_timer.timeout.connect(self._restore_scroll)
         self.setOpenLinks(False)
         self.setOpenExternalLinks(True)
         self.setTextInteractionFlags(
@@ -87,8 +91,9 @@ class TutorialBrowser(MarkdownTextBrowser):
         self._render()
 
     def _render(self, *, preserve_scroll: bool = False) -> None:
-        scroll_x = self.horizontalScrollBar().value() if preserve_scroll else 0
-        scroll_y = self.verticalScrollBar().value() if preserve_scroll else 0
+        self._restore_scroll_timer.stop()
+        if preserve_scroll:
+            self._scroll_position = (self.horizontalScrollBar().value(), self.verticalScrollBar().value())
         chunks: list[str] = []
         for index, (kind, content, title) in enumerate(self._sections):
             if kind == "markdown":
@@ -109,20 +114,19 @@ class TutorialBrowser(MarkdownTextBrowser):
                 + body_row
                 + "</table>"
             )
+        self.document().setBaseUrl(self._base_url)
         self.setHtml(
             "<html><head><style>" + self._css() + "</style></head><body>" + "".join(chunks) + "</body></html>"
         )
-        self.document().setBaseUrl(self._base_url)
         configure_markdown_browser(self)
         self._apply_link_formats()
         if preserve_scroll:
-            QTimer.singleShot(
-                0,
-                lambda: (
-                    self.horizontalScrollBar().setValue(scroll_x),
-                    self.verticalScrollBar().setValue(scroll_y),
-                ),
-            )
+            self._restore_scroll_timer.start(0)
+
+    def _restore_scroll(self) -> None:
+        x, y = self._scroll_position
+        self.horizontalScrollBar().setValue(x)
+        self.verticalScrollBar().setValue(y)
 
     def source(self) -> QUrl:
         return self._source_url
