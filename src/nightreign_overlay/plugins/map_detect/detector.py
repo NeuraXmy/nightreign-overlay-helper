@@ -444,7 +444,9 @@ class MapDetector:
         config = self.config
         if img.ndim != 3 or img.shape[2] != 3 or min(img.shape[:2]) < 5:
             return float("inf")
-        thumbnail = cv2.resize(img, (160, 160), interpolation=cv2.INTER_AREA)
+        # Use fast bilinear sampling for the per-frame shadow check. The separate
+        # stability gate still controls when a positive frame can start recognition.
+        thumbnail = cv2.resize(img, (160, 160), interpolation=cv2.INTER_LINEAR)
         shadows = _shadow_percentile(thumbnail)
         # Broad limits on shadow level and channel imbalance, not a palette match.
         # Keep these in the original intensity range: normalization would erase
