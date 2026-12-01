@@ -74,8 +74,8 @@ MATCH_EARTH_SHIFTING_REGION = (
 )
 MATCH_EARTH_SHIFTING_OFFSET_AND_STRIDE = (5, 1)
 MATCH_EARTH_SHIFTING_SCALES = (0.95, 1.05, 7)
+_TERRAIN_MAP_IDS = range(6)
 
-MAP_BGS = {i: open_cv2_image(f"maps/{i}.jpg") for i in range(6)}
 MAG_BG_FOR_POI_MATCH_INDEX_MAP = {
     # 除了大空洞，其他使用普通地图背景进行POI匹配（因为特殊地形内不会匹配，所以没有问题）
     0: 0,
@@ -373,6 +373,14 @@ class MapDetectResult:
     debug_images: dict[str, np.ndarray] | None = None
 
 
+def _terrain_ncc_vector(image: np.ndarray) -> np.ndarray:
+    margin = MATCH_EARTH_SHIFTING_SIZE[0] // 8
+    resized = cv2.resize(image, MATCH_EARTH_SHIFTING_SIZE, interpolation=CV2_RESIZE_METHOD)
+    gray = cv2.equalizeHist(cv2.cvtColor(resized, cv2.COLOR_RGB2GRAY))
+    center = gray[margin:-margin, margin:-margin].astype(np.float32).ravel()
+    return center - center.mean()
+
+
 class MapDetector:
     def __init__(self, config: MapDetectionSettings | None = None, *, language: str | None = None) -> None:
         self.config = config or MapDetectionSettings()
@@ -385,6 +393,7 @@ class MapDetector:
         self._draws_since_gc = 0
         self._poi_cnn: PoiCnn | None = None
         self._last_debug_images: dict[str, np.ndarray] = {}
+        self._terrain_ncc_templates: tuple[np.ndarray, ...] | None = None
 
         # 初始化POI信息
         self.all_poi_images, self.poi_cate_info = build_poi_categories(self.info)
@@ -478,21 +487,18 @@ class MapDetector:
         Constant images have no structure and cannot identify a terrain.
         """
         t = time.time()
-        margin = MATCH_EARTH_SHIFTING_SIZE[0] // 8
-
-        def preprocess(image: np.ndarray) -> np.ndarray:
-            image = cv2.resize(image, MATCH_EARTH_SHIFTING_SIZE, interpolation=CV2_RESIZE_METHOD)
-            gray = cv2.equalizeHist(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY))
-            center = gray[margin:-margin, margin:-margin].astype(np.float32).ravel()
-            return center - center.mean()
-
-        center = preprocess(img)
-        if np.dot(center, center) < 1e-7:
+        center = _terrain_ncc_vector(img)
+        center_energy = np.dot(center, center)
+        if center_energy < 1e-7:
             return None, 0.0
+        if self._terrain_ncc_templates is None:
+            # Full-map checks never need terrain assets. Keep only the compact vectors after first use.
+            self._terrain_ncc_templates = tuple(
+                _terrain_ncc_vector(open_cv2_image(f"maps/{map_id}.jpg")) for map_id in _TERRAIN_MAP_IDS
+            )
         best_map_id, best_correlation = None, -float("inf")
-        for map_id, map_img in MAP_BGS.items():
-            template = preprocess(map_img)
-            denominator = np.sqrt(np.dot(center, center) * np.dot(template, template))
+        for map_id, template in zip(_TERRAIN_MAP_IDS, self._terrain_ncc_templates, strict=True):
+            denominator = np.sqrt(center_energy * np.dot(template, template))
             correlation = 0.0 if denominator < 1e-7 else float(np.dot(center, template) / denominator)
             correlation = float(np.clip(correlation, -1.0, 1.0))
             if correlation > best_correlation:
@@ -514,7 +520,10 @@ class MapDetector:
         best_map_id, best_score = None, float("inf")
         offset, stride = MATCH_EARTH_SHIFTING_OFFSET_AND_STRIDE
         min_scale, max_scale, scale_num = MATCH_EARTH_SHIFTING_SCALES
-        for map_id, map_img in MAP_BGS.items():
+        # The optional legacy matcher still needs the source pixels at multiple scales.
+        # Decode one reference at a time rather than keeping all six full-size images resident.
+        for map_id in _TERRAIN_MAP_IDS:
+            map_img = open_cv2_image(f"maps/{map_id}.jpg")
             score = float("inf")
             for scale in np.linspace(min_scale, max_scale, scale_num, endpoint=True):
                 size = (int(MATCH_EARTH_SHIFTING_SIZE[0] * scale), int(MATCH_EARTH_SHIFTING_SIZE[1] * scale))
