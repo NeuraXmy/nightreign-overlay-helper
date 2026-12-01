@@ -3,8 +3,9 @@
 本页说明当前 Windows x64 构建流程与验收要求。历史审计放在独立文件中，避免将已修复问题当作当前缺陷。
 
 Gitee 国内 Release 镜像的凭据、仓库和历史版本补同步见 [Gitee 镜像配置](gitee-sync.md)。
-GitHub Actions 不可用时的构建、GitHub 发布与三站补同步见 [手动发布与三站同步](manual-release.md)。
-手动发布默认包含开发版的 Gitee/CNB 镜像，除非用户明确跳过；开发版保持预发布标记，不进入正式版更新检查。
+GitHub Actions 不可用或明确要求本地打包时，见 [手动发布与三站同步](manual-release.md)。
+手动发布默认包含开发版的 Gitee/CNB 镜像，除非用户明确跳过；例如仅发布 GitHub 和 CNB 时，不执行 Gitee 步骤。
+开发版保持预发布标记，不进入正式版更新检查。
 
 ## Release 更新日志
 
@@ -15,6 +16,24 @@ Release 更新日志只记录用户关心的功能变化、使用体验改进和
 | 日期 | 审计快照 | 后续处理 |
 | --- | --- | --- |
 | 2026-10-19 | [22 项问题与风险](2026-10-19-audit.md) | [18 项修复及验证范围](2026-10-19-fixes.md)；A14、A16、A18、A19 按维护决定保留 |
+
+### 手动发布：`v1.0.6-dev2`（2026-12-01）
+
+- 构建基线：`fa9a3ca69d5d5d27eff74d0ce6d3c363150da111`。按要求在 Windows x64 本地构建；
+  推送 tag 后 [自动发布任务](https://github.com/NeuraXmy/nightreign-overlay-helper/actions/runs/46633472294) 启动，
+  已只取消该次任务，未使用 CI 构建产物。
+- [GitHub](https://github.com/NeuraXmy/nightreign-overlay-helper/releases/tag/v1.0.6-dev2) 发布程序和对应源码两个 ZIP；
+  [CNB](https://cnb.cool/NeuraXmy/nightreign-overlay-helper/-/releases/tag/v1.0.6-dev2) 通过
+  [云原生构建](https://cnb.cool/NeuraXmy/nightreign-overlay-helper/-/build/logs/cnb-vmf-1k8olcqrq) 同步同一份程序 ZIP。
+  两站均为预发布，GitHub Latest 仍为 `v1.0.5`；Gitee 按要求未同步。另见 [中英文发布说明](v1.0.6-dev2.md)。
+- GitHub 两个附件的服务端大小和 SHA-256 与本地一致，公开链接匿名范围请求通过；CNB 的程序 ZIP 匿名全量下载校验通过。
+  程序 ZIP 为 `207812748` 字节，
+  SHA-256 `0bc7fe46e110bb17641d27ab3c9c304ecd52a7e4cf7f7c004050463315304199`；源码 ZIP 为 `203566814` 字节，
+  SHA-256 `37151bcdf26d0059fd212f47429499d3251b4fc3f72432c134f8448d4c85db4d`。
+- Ruff、资源加载、两套 .NET 回归、打包后辅助程序启动、许可证及源码一致性检查通过。
+  Python 默认回归 1772 项通过、1 项跳过（新编译的辅助程序启动检查在构建步骤单独通过）。
+  完整血条录像 benchmark 8 项通过（部分样本超过告警阈值，未达失败阈值）。
+  未做主程序 UAC、真实游戏截图、Steam 联机、HDR 和多屏等交互实机验收。
 
 ## Windows 文件夹构建
 

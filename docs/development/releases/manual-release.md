@@ -7,8 +7,10 @@
 
 ## 发布范围与凭据
 
-**手动发布默认覆盖 GitHub、Gitee、CNB，包括开发版；只有用户明确说明不需要时才跳过对应站点。**
-当前 tag 自动发布 workflow 仍只自动同步正式版，开发版需按本页补同步。
+**手动发布默认覆盖 GitHub、Gitee、CNB，包括开发版；发布前确认本次实际的目标站点。**
+如果明确只发布 GitHub 和 CNB，依次执行第 1、2、3、5、6 节，跳过第 4 节；
+不读取或设置 Gitee 凭据，不触发 Gitee workflow，不创建 Gitee tag 或 Release。
+当前 tag 自动发布 workflow 仍只自动同步正式版；若手动发布只选部分站点，不应让自动发布代替手动流程。
 
 | 站点 | 附件 | 正文与渠道 |
 | --- | --- | --- |
@@ -23,7 +25,10 @@ Gitee/CNB 不上传源码 ZIP，不推送项目源码或 GitHub 提交历史。�
 开始前先在 **`sandbox/` 下寻找凭据文件**，可先只列出文件名，再在进程内读取与本次发布相关的文件。
 文件可能使用 `GITEE_TOKEN`／`CNB_TOKEN` 等标记，也可能按服务分段；先确认所属服务，不要猜测。
 **找不到所需令牌、所属服务不明确或令牌失效时，询问用户提供本地凭据文件位置；不要要求把令牌粘贴到聊天。**
-GitHub 还可以使用已登录的 `gh` 或 Git credential manager 既有凭据。GitHub Actions Secrets 无法反向读取。
+GitHub 还可以使用已登录的 `gh` 或 Git Credential Manager 既有凭据。没有 `gh` 时可在子进程捕获
+`git credential fill` 的输出，仅在进程内提取 GitHub 凭据；关闭交互，不把原始输出写到终端或日志。
+GitHub 凭据须能推送 tag、写入 Release；检查和取消 workflow 还需相应的 Actions 权限。
+GitHub Actions Secrets 无法反向读取。
 
 将凭据仅加载到当前进程环境：`GH_TOKEN`、`GITEE_TOKEN`、`CNB_TOKEN`。
 不得输出凭据文件正文、令牌、授权头或预签名上传 URL；不要把令牌直接写进命令行、文档、提交、日志和发布附件。
@@ -33,14 +38,14 @@ GitHub 还可以使用已登录的 `gh` 或 Git credential manager 既有凭据�
 通用环境变量（以下均非凭据）：
 
 ```powershell
-$env:RELEASE_TAG = 'v1.0.5-dev1' # 替换为本次 tag
+$env:RELEASE_TAG = 'vX.Y.Z-devN' # 必须替换为本次 tag
 $env:GITHUB_REPOSITORY = 'NeuraXmy/nightreign-overlay-helper'
 $env:GH_REPO = $env:GITHUB_REPOSITORY
 $env:CNB_REPO = 'NeuraXmy/nightreign-overlay-helper'
 $env:PYTHONIOENCODING = 'utf-8'
 ```
 
-`GITEE_REPO` 优先读取 GitHub 仓库 Actions Variable 的同名配置，并与
+仅在同步 Gitee 时读取 `GITEE_REPO`，优先使用 GitHub 仓库 Actions Variable 的同名配置，并与
 [`meta.py`](../../../src/nightreign_overlay/meta.py) 核对；CNB 仓库也应与客户端配置一致。
 若配置不存在或不一致，先查明目标仓库，不能静默改用其他仓库。
 
@@ -68,14 +73,15 @@ git diff --check
 ```
 
 失败即停止发布并修复；血条检测相关变更还需执行 [完整录像 benchmark](../testing/README.md)。
-提交后可用 `git push --atomic origin main <tag>` 同时推送分支和 tag（替换尖括号占位符）。
-tag 会触发 Actions；先查看是否已执行，避免与本地发布重复。
+确定走本地发布时，先只在本地创建 annotated tag，执行第 2 节验证产物，待上传前再推送分支和 tag。
+不要因 Actions 额度超限就假定推送 tag 不会触发任务。
 
 ## 2. 获取可追溯的两个 ZIP
 
 若同一提交的 CI 产物已通过全部门禁，下载原始程序 ZIP 和源码 ZIP 直接复用，避免重新构建。
-若 Actions 在执行前因计费等原因失败，记录失败原因，并在 Windows x64 本地执行与 workflow 相同的门禁和构建。
-不要将 Actions 失败本身解释为代码测试失败，也不能跳过门禁。
+若 Actions 因计费或额度等原因不可用，或者本次明确要求手动构建，在 Windows x64 本地执行与 workflow 相同的门禁和构建。
+区分未启动、失败、取消及各自原因；计费失败或手动取消不等于代码测试失败，也不能替代本地门禁。
+所需工具见 [Windows 文件夹构建](README.md#windows-文件夹构建)。
 
 确认 HEAD 正是 tag 指向的提交，且 `git status --porcelain` 为空，然后运行：
 
@@ -83,7 +89,10 @@ tag 会触发 Actions；先查看是否已执行，避免与本地发布重复�
 $env:CI = '1'
 $env:GITHUB_REF_TYPE = 'tag'
 $env:GITHUB_REF_NAME = $env:RELEASE_TAG
-$env:GITHUB_SHA = git rev-parse HEAD
+$env:GITHUB_SHA = (git rev-parse HEAD).Trim()
+if ($env:GITHUB_SHA -ne (git rev-parse "$($env:RELEASE_TAG)^{commit}").Trim()) {
+    throw 'HEAD does not match the release tag'
+}
 cmd /c build.bat
 # 仅在上一步成功后继续
 uv run --no-sync python scripts/prepare_release_licenses.py --check
@@ -94,25 +103,49 @@ uv run --no-sync python -m scripts.package_release
 `CI=1` 只跳过交互暂停和重复打包，不代替本地回归检查。
 `GITHUB_REF_TYPE/NAME` 必须在构建前设置，确保 `SOURCE.md` 指向本次 tag 的源码附件。
 
-将以下两个文件复制或硬链接至全新的 `.tmp/<tag>-assets/` 目录，目录中只能有这两个文件：
+将本次构建的两个 ZIP 放入全新的暂存目录。目录里只能有这两个文件；后续上传和重试均使用这份原始字节。
 
-- `dist/nightreign-overlay-helper-<tag>-windows-x64.zip`
-- `dist/<tag>-sources.zip`
+```powershell
+$tag = $env:RELEASE_TAG
+$assets = ".tmp/$tag-assets"
+$runtime = "nightreign-overlay-helper-$tag-windows-x64.zip"
+$sources = "$tag-sources.zip"
+if (Test-Path -LiteralPath $assets) { throw 'Use an empty staging directory' }
+New-Item -ItemType Directory -Path $assets | Out-Null
+Copy-Item -LiteralPath "dist/$runtime", "dist/$sources" -Destination $assets -ErrorAction Stop
+uv run --no-sync python scripts/validate_release_assets.py $assets $tag
+if ($LASTEXITCODE -ne 0) { throw 'Release asset validation failed' }
+Get-Item -LiteralPath "$assets/$runtime", "$assets/$sources" | Select-Object Name, Length
+Get-FileHash -Algorithm SHA256 -LiteralPath "$assets/$runtime", "$assets/$sources"
+```
 
-运行 `uv run --no-sync python scripts/validate_release_assets.py .tmp/<tag>-assets <tag>`。
-另核对源码清单 `project.commit` 等于 tag 提交、`SOURCE.md` 同版本链接、当前
+另核对源码清单 `project.commit` 等于 tag 提交、程序与源码 ZIP 的 `SOURCE.md` 均指向本次源码附件、当前
 [`REQUIRED_RUNTIME_FILES`](../../../scripts/package_release.py) 全部存在，并记录两个 ZIP 的大小与 SHA-256。
 必须使用本次构建结果，不能拿旧二进制改名配新源码。真实主程序启动、UAC、截图和 Steam 行为的
 人工验收范围按 [发布指南](README.md) 记录；自动测试不代表这些实机检查已完成。
 
 ## 3. 发布 GitHub
 
-若已有同 tag 的公开 Release，先核对正文、渠道、附件名、大小和 SHA-256；全部一致可直接进入镜像步骤。
-不同则停止并查明原因，不自动覆盖公开附件。未完成的 draft 可以校验后续传。
+1. 确认远端 `main` 无意外更新；验证产物后用 `git push --atomic origin main "refs/tags/$tag"`
+   推送分支和 annotated tag，再确认远端 tag 解引用后指向构建提交。已存在且指向同一提交的 tag 不必重推；
+   不一致时停止，不使用 force push。
+2. 在 Actions 中按本次 tag 和提交检查 **Release Windows ZIP**。若仍排队或运行，不能同时上传；本次明确走手动时，
+   有权限则只取消这一次 tag 发布任务，并等它进入 `completed/cancelled`，无需停用整个 workflow 或更改仓库设置。
+   若找不到任务，发布草稿前再查一次；记录实际观察到的状态，不把“没有任务”写作“构建失败”。
+3. 再查同 tag 的 Release（含 draft）。若已有公开 Release，核对正文、渠道、附件名、大小和 SHA-256；
+   全部一致可直接进入镜像步骤。不同则停止并查明原因，不覆盖公开附件。未完成的 draft 可以校验后续传。
 
-有 `gh` 时使用 `gh release create`，传入 `--verify-tag --title <tag> --notes-file docs/development/releases/<tag>.md`
-和两个原始 ZIP 路径。正式版加 `--latest`；开发版加 `--prerelease --latest=false`。
-正文必须从文件读取，避免 shell 展开反引号或损坏换行。
+有 `gh` 时，先在远端 tag 上创建草稿并上传两个原始 ZIP。以下以开发版为例：
+
+```powershell
+gh release create $tag "$assets/$runtime" "$assets/$sources" --verify-tag --title $tag `
+  --notes-file "docs/development/releases/$tag.md" --draft --prerelease --latest=false
+```
+
+正文必须从文件读取，避免 shell 展开反引号或损坏换行。通过 Release API 查看草稿的附件 `size` 和
+`digest`，与本地一致、且确认没有自动发布竞争后，再用
+`gh release edit $tag --draft=false --prerelease --latest=false` 发布开发版。
+正式版创建时不加 `--prerelease --latest=false`，发布时使用 `--draft=false --prerelease=false --latest`。
 
 没有 `gh` 时可以用进程内 GitHub 凭据调用 REST API，按以下顺序操作：
 
@@ -125,8 +158,8 @@ uv run --no-sync python -m scripts.package_release
    draft 附件；同名但内容不同先停止排查。
 5. 两个附件均通过后 PATCH Release：`draft=false`；开发版 `prerelease=true, make_latest="false"`，
    正式版 `prerelease=false, make_latest="true"`。
-6. 重新 GET 核对 tag、标题、正文、渠道和恰好两个附件。正式版核对 `releases/latest` 指向本次版本；
-   开发版核对 Latest 仍为此前正式版。不要上传套有额外目录层的 artifact ZIP。
+6. 重新 GET 核对 tag、标题、正文、渠道和恰好两个附件（名称、大小、SHA-256）。正式版核对 `releases/latest`
+   指向本次版本；开发版对照发布前所记录的 Latest，确认仍为此前正式版。不要上传套有额外目录层的 artifact ZIP。
 
 没有独立说明文件时，自动流程会生成提交说明并追加程序／源码下载提示；手动发布应先准备等价说明文件。
 
@@ -169,17 +202,22 @@ uv run --no-sync python -m scripts.trigger_cnb_sync
 不能只看到“触发成功”就宣布发布完成。等待超时先检查原任务是否仍运行，不并发触发第二次。
 
 脚本支持正式版及开发版，并拒绝 draft、tag 不匹配和未标记为 prerelease 的开发标签。
-远端同名附件只有大小及哈希同时相同才跳过。最终核对恰好一个完整程序 ZIP，
-`size`、`hash_value` 与 GitHub 一致；标题和正文保持上游原文。预发布不得设为 Latest。
+远端同名附件只有大小及哈希同时相同才跳过。触发前若已发现同 tag 的公开镜像有不同附件或额外文件，
+先排查，不把同步脚本当作覆盖已发布附件的命令。等待构建成功后，重新读取 CNB Release：
+须恰好有一个完整程序 ZIP，`size`、`hash_value` 与 GitHub 一致，标题和正文保持上游原文。
+开发版还需确认 CNB 公开页标记为预发布且不是 Latest，并匿名下载程序 ZIP 核对大小和 SHA-256。
 
 ## 6. 完成与重试
 
-- 核对三站版本、标题、正文、预发布标记及上述精确附件集合；Gitee 允许且只允许脚本追加的镜像说明。
+- 核对所选站点的版本、标题、正文、预发布标记及精确附件集合；若同步 Gitee，只允许脚本追加的镜像说明。
 - 对正式版使用客户端匿名更新入口验证版本与下载链接；开发版确认不会被
-  [`core/updates.py`](../../../src/nightreign_overlay/core/updates.py) 选中。公开网页应能访问附件。
+  [`core/updates.py`](../../../src/nightreign_overlay/core/updates.py) 选中。GitHub 附件的 API `size` / `digest`
+  必须与本地一致，另用匿名下载链接确认可访问（可用 `Range` 读取一段并核对内容及总大小）。镜像按各节要求全量回读，
+  不把查询到 Release 元数据等同于验证下载成功。
 - 镜像失败时保留已经成功的 GitHub Release，修复后只重试失败站点，不重建／重压缩／修改 tag。
-  GitHub 公开发布与两个镜像分别记录状态，不因其中一个成功而宣布全部完成。
+  分站记录成功、失败或按要求跳过，不因其中一个成功而宣布全部完成。
 - 完成后检查 `git status --short`；凭据、日志、构建产物不能进入提交。
-  向用户报告三站链接、提交／tag、测试结果和实际未完成的验收项。
+  报告实际发布链接、提交／tag、校验、测试结果和未完成的实机验收项；
+  流程改进和单次结果在后续文档提交中记录，不移动已发布的 tag。
 
 [返回发布指南](README.md)
