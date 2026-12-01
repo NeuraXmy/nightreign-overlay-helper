@@ -148,7 +148,7 @@ def test_lifecycle_settings_and_resources(maps):
     assert plugin.config.return_topk.value == 3
     plugin.on_activate()
     overlay = plugin._overlay
-    assert overlay is not None and len(overlay.crystal_layout_imgs) == 5
+    assert overlay is not None and overlay.crystal_layout_count == 5
     assert not overlay.isVisible()
     assert manager.windows() == [overlay, plugin._manual_overlay, plugin._controls]
     assert fakes.capture.streams == {plugin.id}

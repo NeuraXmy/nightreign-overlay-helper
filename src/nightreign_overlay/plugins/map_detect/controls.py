@@ -129,7 +129,7 @@ class MapControlsOverlay(OverlayWindow):
         if self.source.crystal_layout_idx is not None:
             # Index 0 is the legacy 'all points' layout; layouts 1..4 keep their existing numbering.
             self.crystal_index.setText(
-                f"#{self.source.crystal_layout_idx}/{len(self.source.crystal_layout_imgs) - 1}"
+                f"#{self.source.crystal_layout_idx}/{self.source.crystal_layout_count - 1}"
             )
             self.crystal_index.setToolTip(
                 self.source._tr("overlay.all") if self.source.crystal_layout_idx == 0 else ""

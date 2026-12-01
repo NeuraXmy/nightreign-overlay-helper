@@ -4,14 +4,16 @@ import csv
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
+from PyQt6.QtWidgets import QWidget
 
 from nightreign_overlay.core import i18n
 from nightreign_overlay.plugins.map_detect import localization
+from nightreign_overlay.plugins.map_detect.crystal_layout import CrystalLayoutLayer
 from nightreign_overlay.plugins.map_detect.localization import load_names, rendering_translator
-from nightreign_overlay.plugins.map_detect.overlay import MapInfoOverlay, get_readable_timedelta
+from nightreign_overlay.plugins.map_detect.overlay import get_readable_timedelta
+from tests.support.qt import delete_qobjects
 
 
 def _read_name_table(path: Path) -> dict[int, str]:
@@ -44,7 +46,7 @@ def test_names_fallback_by_file_id_and_blank_name(tmp_path):
     assert load_names("test", tmp_path) == {1: "Test name", 2: "名字二", 3: "名字三"}
 
 
-def test_rendering_yaml_fallback_duration_and_crystal_legend(tmp_path, monkeypatch):
+def test_rendering_yaml_fallback_duration_and_crystal_legend(qapp, tmp_path, monkeypatch):
     # Synthetic translation fixture only: no additional shipped language is introduced.
     monkeypatch.setattr(i18n, "available_languages", lambda: {"zh_CN": None, "test": None})
     (tmp_path / "zh_CN.yaml").write_bytes((localization.I18N_DIR / "zh_CN.yaml").read_bytes())
@@ -64,11 +66,20 @@ def test_rendering_yaml_fallback_duration_and_crystal_legend(tmp_path, monkeypat
     assert get_readable_timedelta(timedelta(seconds=3665), tr) == "1小时1分钟5秒"
     texts = []
     monkeypatch.setattr(
-        "nightreign_overlay.plugins.map_detect.overlay.draw_text",
+        "nightreign_overlay.plugins.map_detect.crystal_layout.draw_text",
         lambda _img, _pos, text, *_args, **_kwargs: texts.append(text),
     )
-    window = SimpleNamespace(_tr=tr)
-    MapInfoOverlay.init_crystal_layout_imgs(window)
+    parent = QWidget()
+    layer = CrystalLayoutLayer(tr, parent)
+    try:
+        assert not texts
+        layer.set_layout(0)
+        layer.set_layout(1)
+        calls = texts.copy()
+        layer.set_layout(2)
+        assert texts == calls  # Alternate layouts share the same small legend.
+    finally:
+        delete_qobjects(parent)
     assert "Test legend" in texts
     assert "地下水晶点位" in texts
     assert "额外水晶点位" in texts

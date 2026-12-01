@@ -2,32 +2,21 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 
-import yaml
 from PIL import Image
 from PyQt6.QtCore import QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPixmap
 from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QSizePolicy, QVBoxLayout
 
-from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.core.screens import mapping_for_rect
-from nightreign_overlay.plugins.map_detect.image_utils import draw_text
+from nightreign_overlay.plugins.map_detect.crystal_layout import CrystalLayoutLayer
 from nightreign_overlay.plugins.map_detect.localization import rendering_translator
-from nightreign_overlay.plugins.map_detect.resources import get_data_path
 from nightreign_overlay.ui.overlay import OverlayConfig, OverlayManager, OverlayWindow
-
-log = get_logger(__name__)
-
-
-def load_yaml(path: str) -> dict:
-    with open(path, encoding="utf-8") as f:
-        return yaml.safe_load(f)
 
 
 def get_readable_timedelta(t: timedelta, tr: Callable[..., str] | None = None) -> str:
@@ -84,14 +73,7 @@ class MapInfoOverlay(OverlayWindow):
 
         # 悬浮水晶信息
         self.crystal_layout_idx: int | None = None
-        self.init_crystal_layout_imgs()
-
-        self.crystal_layout_image_box = QLabel(self)
-        self.crystal_layout_image_box.setSizePolicy(
-            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding
-        )
-        self.crystal_layout_image_box.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.crystal_layout_image_box.setScaledContents(True)
+        self._crystal_layer = CrystalLayoutLayer(tr, self)
 
         # 右下角标签VBOX
         self.vbox = QVBoxLayout(self)
@@ -165,133 +147,18 @@ class MapInfoOverlay(OverlayWindow):
                 self.map_pattern_idx = len(self.overlay_images) - 1
             self.update_overlay_images()
 
-    def init_crystal_layout_imgs(self) -> None:
-        def load_pil_img(path: str, size: tuple[int, int], alpha: float) -> Image.Image:
-            if not os.path.isfile(path):
-                log.error(f"Failed to open image file: {path}")
-            icon = Image.open(path).convert("RGBA")
-            icon = icon.resize(size, Image.Resampling.BICUBIC)
-            if alpha < 1.0:
-                r, g, b, a = icon.split()
-                a = a.point(lambda p: int(p * alpha))
-                icon = Image.merge("RGBA", (r, g, b, a))
-            return icon
-
-        map_size = (750, 750)
-        icon_size = (map_size[0] // 25, map_size[1] // 25)
-        icon_alpha = 0.8
-        spec_pattern_icon_size = (map_size[0] // 20, map_size[1] // 20)
-        spec_pattern_icon_alpha = 0.8
-
-        self.crystal_layout_imgs = []
-
-        data = load_yaml(get_data_path("crystal.yaml"))
-
-        crystals, underground_crystals = data["crystals"], data["underground_crystals"]
-        for pattern in data["patterns"]:
-            is_main = set(pattern["initial"]) == set(crystals.keys()) | set(underground_crystals.keys())
-
-            size = spec_pattern_icon_size if not is_main else icon_size
-            alpha = spec_pattern_icon_alpha if not is_main else icon_alpha
-            icon = load_pil_img(get_data_path("icons/crystal/crystal.png"), size, alpha)
-            icon_later = load_pil_img(get_data_path("icons/crystal/later_crystal.png"), size, alpha)
-            icon_underground = load_pil_img(
-                get_data_path("icons/crystal/underground_crystal.png"), size, alpha
-            )
-
-            img = Image.new("RGBA", map_size, (0, 0, 0, 0))
-
-            def draw_crystal(idx: int, later: bool) -> None:
-                if later:
-                    icon_img = icon_later  # noqa: B023 -- immediate loop-local drawing helper
-                elif idx in underground_crystals:
-                    icon_img = icon_underground  # noqa: B023 -- immediate loop-local drawing helper
-                else:
-                    icon_img = icon  # noqa: B023 -- immediate loop-local drawing helper
-                x_ratio, y_ratio = underground_crystals[idx] if idx in underground_crystals else crystals[idx]
-                x = int(x_ratio * map_size[0]) - icon_img.width // 2
-                y = int(y_ratio * map_size[1]) - icon_img.height // 2
-                img.alpha_composite(icon_img, (x, y))  # noqa: B023 -- invoked before next iteration
-
-            for idx in pattern["initial"]:
-                draw_crystal(idx, later=False)
-            for idx in pattern["later"]:
-                draw_crystal(idx, later=True)
-
-            # 图片正下方中间绘制图例
-            sx = map_size[0] * 0.2
-            sy = map_size[1] * 0.87
-            if not is_main:
-                img.alpha_composite(icon, (int(sx), int(sy)))
-                draw_text(
-                    img,
-                    (sx + icon_size[0] + 5, sy),
-                    self._tr("overlay.legend.crystal"),
-                    20,
-                    color=(255, 255, 255, 220),
-                    outline_width=2,
-                    align="lt",
-                )
-                img.alpha_composite(icon_underground, (int(sx), int(sy + icon_size[1])))
-                draw_text(
-                    img,
-                    (sx + icon_size[0] + 5, sy + icon_size[1]),
-                    self._tr("overlay.legend.underground"),
-                    20,
-                    color=(255, 255, 255, 220),
-                    outline_width=2,
-                    align="lt",
-                )
-                img.alpha_composite(icon_later, (int(sx), int(sy + 2 * (icon_size[1]))))
-                draw_text(
-                    img,
-                    (sx + icon_size[0] + 5, sy + 2 * (icon_size[1])),
-                    self._tr("overlay.legend.extra"),
-                    20,
-                    color=(255, 255, 255, 220),
-                    outline_width=2,
-                    align="lt",
-                )
-            else:
-                img.alpha_composite(icon, (int(sx), int(sy + icon_size[1])))
-                draw_text(
-                    img,
-                    (sx + icon_size[0] + 5, sy + icon_size[1]),
-                    self._tr("overlay.legend.crystal"),
-                    20,
-                    color=(255, 255, 255, 220),
-                    outline_width=2,
-                    align="lt",
-                )
-                img.alpha_composite(icon_underground, (int(sx), int(sy + 2 * (icon_size[1]))))
-                draw_text(
-                    img,
-                    (sx + icon_size[0] + 5, sy + 2 * (icon_size[1])),
-                    self._tr("overlay.legend.underground"),
-                    20,
-                    color=(255, 255, 255, 220),
-                    outline_width=2,
-                    align="lt",
-                )
-
-            self.crystal_layout_imgs.append(img)
+    @property
+    def crystal_layout_count(self) -> int:
+        return self._crystal_layer.count
 
     def update_crystal_layout(self) -> None:
-        if self.crystal_layout_idx is None:
-            self.crystal_layout_image_box.clear()
-            return
-        img = self.crystal_layout_imgs[self.crystal_layout_idx]
-        img = img.convert("RGBA")
-        data = img.tobytes("raw", "RGBA")
-        qimg = QImage(data, img.width, img.height, QImage.Format.Format_RGBA8888)
-        pixmap = QPixmap.fromImage(qimg)
-        pixmap.setDevicePixelRatio(self.devicePixelRatio())
-        self.crystal_layout_image_box.setPixmap(pixmap)
+        self._crystal_layer.setGeometry(self.rect())
+        self._crystal_layer.set_layout(self.crystal_layout_idx)
 
     def next_crystal_layout(self) -> None:
         if self.crystal_layout_idx is not None:
             self.crystal_layout_idx += 1
-            if self.crystal_layout_idx >= len(self.crystal_layout_imgs):
+            if self.crystal_layout_idx >= self.crystal_layout_count:
                 self.crystal_layout_idx = 0
             self.update_crystal_layout()
 
@@ -299,7 +166,7 @@ class MapInfoOverlay(OverlayWindow):
         if self.crystal_layout_idx is not None:
             self.crystal_layout_idx -= 1
             if self.crystal_layout_idx < 0:
-                self.crystal_layout_idx = len(self.crystal_layout_imgs) - 1
+                self.crystal_layout_idx = self.crystal_layout_count - 1
             self.update_crystal_layout()
 
     def update_ui_state(self, state: MapOverlayState) -> None:
@@ -326,7 +193,7 @@ class MapInfoOverlay(OverlayWindow):
     def _tick(self) -> None:
         w, h = self.width(), self.height()
         self.overlay_image_box.setGeometry(0, 0, w, h)
-        self.crystal_layout_image_box.setGeometry(0, 0, w, h)
+        self._crystal_layer.setGeometry(0, 0, w, h)
 
         font_size = max(8, 24 * h // 750)
 
@@ -351,7 +218,7 @@ class MapInfoOverlay(OverlayWindow):
                 crystal_layout_text += self._tr("overlay.all")
             else:
                 crystal_layout_text += f"{self.crystal_layout_idx}"
-            crystal_layout_text += f"/{len(self.crystal_layout_imgs) - 1}"
+            crystal_layout_text += f"/{self.crystal_layout_count - 1}"
         self.crystal_layout_label.setText(crystal_layout_text)
 
         # 更新识别时间标签
