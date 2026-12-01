@@ -85,6 +85,33 @@ def test_terrain_assets_load_only_for_the_selected_detector_path(monkeypatch):
     assert terrain_reads == expected * 2
 
 
+def test_nightlord_templates_load_only_for_matching_and_keep_compact_rgb(monkeypatch):
+    original = detector_module.open_pil_image
+    reads = []
+
+    def load(path, *args):
+        reads.append(path)
+        return original(path, *args)
+
+    monkeypatch.setattr(detector_module, "open_pil_image", load)
+    worker = MapDetector()
+    flat = np.zeros((100, 100, 3), dtype=np.uint8)
+    assert worker._match_full_map(flat) == float("inf")
+    assert worker._nightlord_templates is None
+    assert not reads
+
+    with Image.open(_CAPTURES[0]) as source:
+        image = np.asarray(source.convert("RGB"))
+    result = worker._match_nightlord(image)
+    assert len(reads) == len(set(reads)) == 21
+    templates = worker._nightlord_templates
+    assert templates is not None
+    assert [key for key, _ in templates] == [None, *range(10), *range(9)]
+    assert all(array.shape == (24, 24, 3) and array.flags.owndata for _, array in templates)
+    assert worker._match_nightlord(image) == result
+    assert len(reads) == 21
+
+
 def test_ncc_rejects_uniform_image_even_with_permissive_threshold(detector):
     worker = MapDetector.__new__(MapDetector)
     worker.config = replace(MapDetectionSettings(), earth_shifting_ncc_threshold=-1)

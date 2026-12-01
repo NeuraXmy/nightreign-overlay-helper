@@ -87,10 +87,6 @@ MAG_BG_FOR_POI_MATCH_INDEX_MAP = {
 }
 
 MATCH_NIGHTLORD_SIZE = (300, 300)
-NIGHTLORD_ICONS = {i: open_pil_image(f"icons/nightlord/{i}.png") for i in range(10)}
-EVERNIGHT_NIGHTLORD_ICONS = {i: open_pil_image(f"icons/nightlord/e{i}.png") for i in range(9)}
-UNKNOWN_NIGHTLORD_ICON = open_pil_image("icons/nightlord/unk.png")
-NIGHTLORD_ICON_BG = open_pil_image("icons/nightlord/bg.png")
 MATCH_NIGHTLORD_SCALES = (0.9, 1.1, 7)
 
 POI_ICON_SCALE = {
@@ -399,6 +395,26 @@ def _terrain_ncc_vector(image: np.ndarray) -> np.ndarray:
     return center - center.mean()
 
 
+def _load_nightlord_templates() -> tuple[tuple[int | None, np.ndarray], ...]:
+    # Preserve the original matching order, including ties between normal and evernight variants.
+    assets = [(None, "unk"), *((i, str(i)) for i in range(10)), *((i, f"e{i}") for i in range(9))]
+    background = open_pil_image("icons/nightlord/bg.png")
+    cx, cy = background.width // 2, background.height // 2
+    size = (int(MATCH_NIGHTLORD_SIZE[0] * 0.2), int(MATCH_NIGHTLORD_SIZE[1] * 0.2))
+    templates = []
+    for nightlord, key in assets:
+        icon = open_pil_image(f"icons/nightlord/{key}.png")
+        scale = 0.8 if nightlord is not None else 0.9
+        icon = icon.resize((int(icon.width * scale), int(icon.height * scale)), resample=PIL_RESAMPLE_METHOD)
+        image = background.copy()
+        image.alpha_composite(icon, (cx - icon.width // 2, cy - icon.height // 2))
+        image = image.resize(size, resample=PIL_RESAMPLE_METHOD)
+        w, h = image.size
+        image = image.crop((int(w * 0.3), int(h * 0.3), int(w * 0.7), int(h * 0.7)))
+        templates.append((nightlord, np.array(image.convert("RGB"))))
+    return tuple(templates)
+
+
 class MapDetector:
     def __init__(self, config: MapDetectionSettings | None = None, *, language: str | None = None) -> None:
         self.config = config or MapDetectionSettings()
@@ -412,34 +428,10 @@ class MapDetector:
         self._poi_cnn: PoiCnn | None = None
         self._last_debug_images: dict[str, np.ndarray] = {}
         self._terrain_ncc_templates: tuple[np.ndarray, ...] | None = None
+        self._nightlord_templates: tuple[tuple[int | None, np.ndarray], ...] | None = None
 
         # 初始化POI信息
         self.all_poi_images, self.poi_cate_info = build_poi_categories(self.info)
-
-        # 初始化夜王图标
-        nightlords = [(None, UNKNOWN_NIGHTLORD_ICON)]
-        for nl, icon in NIGHTLORD_ICONS.items():
-            nightlords.append((nl, icon))
-        for nl, icon in EVERNIGHT_NIGHTLORD_ICONS.items():
-            nightlords.append((nl, icon))
-        for i in range(len(nightlords)):
-            nightlord, icon = nightlords[i]
-            target_img = NIGHTLORD_ICON_BG.copy()
-            cx, cy = target_img.size[0] // 2, target_img.size[1] // 2
-            icon_scale = 0.8 if nightlord is not None else 0.9
-            icon = icon.resize(
-                (int(icon.size[0] * icon_scale), int(icon.size[1] * icon_scale)), resample=PIL_RESAMPLE_METHOD
-            )
-            iw, ih = icon.size
-            target_img.alpha_composite(icon, (cx - iw // 2, cy - ih // 2))
-            target_img = target_img.resize(
-                (int(MATCH_NIGHTLORD_SIZE[0] * 0.2), int(MATCH_NIGHTLORD_SIZE[1] * 0.2)),
-                resample=PIL_RESAMPLE_METHOD,
-            )
-            h, w = target_img.size
-            target_img = target_img.crop((int(w * 0.3), int(h * 0.3), int(w * 0.7), int(h * 0.7)))
-            nightlords[i] = (nightlord, np.array(target_img)[..., :3])
-        self.nightlord_icons: list[tuple[int | None, np.ndarray]] = nightlords
 
     def _match_full_map(self, img: np.ndarray) -> float:
         """Find the lower-left circular HUD at its calibrated position and scale.
@@ -571,7 +563,9 @@ class MapDetector:
 
         best_nightlord, best_score = None, float("inf")
 
-        for nightlord, icon in self.nightlord_icons:
+        if self._nightlord_templates is None:
+            self._nightlord_templates = _load_nightlord_templates()
+        for nightlord, icon in self._nightlord_templates:
             _match_result, score = match_template(img, icon, MATCH_NIGHTLORD_SCALES)
             if score < best_score:
                 best_score = score
