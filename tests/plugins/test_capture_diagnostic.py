@@ -14,7 +14,7 @@ def test_diagnostic_records_all_windows_modes_and_backend_failures(qapp, tmp_pat
     calls = []
 
     class Backend:
-        def __init__(self, *_args):
+        def __init__(self, *_args, **_kwargs):
             calls.append("opened")
 
         def grab(self):

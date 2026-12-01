@@ -16,6 +16,9 @@ settings:
     printwindow: PrintWindow
     screendc: ScreenDC
     mss: Compatibility (mss)
+  foreground_activation:
+    title: Allow capture to bring the game window to the foreground
+    content: Applies to DXGI window duplication and ScreenDC. If disabled, covered windows may not be captured correctly.
   process:
     title: Capture process
     content: The game window is auto-detected by title; for remote play, pin the process that provides the game image

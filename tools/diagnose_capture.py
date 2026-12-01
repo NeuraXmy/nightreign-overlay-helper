@@ -26,7 +26,7 @@ from nightreign_overlay.plugins.capture.config import CAPTURE_MODES
 
 
 class Requests(QObject):
-    grab = pyqtSignal(int, int, str, str, bool)
+    grab = pyqtSignal(int, int, str, str, bool, bool)
 
 
 def capture_frame(mode: str, timeout_ms: int) -> tuple[FrameCaptured | None, bool]:
@@ -50,7 +50,7 @@ def capture_frame(mode: str, timeout_ms: int) -> tuple[FrameCaptured | None, boo
 
     worker.grabbed.connect(finished, Qt.ConnectionType.QueuedConnection)
     thread.start()
-    requests.grab.emit(1, 0, mode, "", False)
+    requests.grab.emit(1, 0, mode, "", False, True)
     timer.start(timeout_ms)
     loop.exec()
     timer.stop()

@@ -25,6 +25,7 @@ class _CaptureModeOption(ChoiceOption[str]):
 
 class CaptureConfig(ConfigGroup):
     mode = _CaptureModeOption("mss", CAPTURE_MODES)
+    allow_foreground_activation = BoolOption(True)
     detection_prompted = BoolOption(False)
     #: Process image name owning the capture window (e.g. a PS5 remote-play app); empty = auto-detect
     #: the game window by title.

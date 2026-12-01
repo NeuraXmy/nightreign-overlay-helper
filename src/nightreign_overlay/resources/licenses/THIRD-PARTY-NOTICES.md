@@ -53,10 +53,12 @@ continue to apply to those components.
 - The DLL is built from the [exact upstream source archive](https://codeberg.org/AbyssRei/MaaWin32Screencap/archive/b0e45dd8df85df3381b306ea4701eb2e8891d23c.zip)
   (commit `b0e45dd8df85df3381b306ea4701eb2e8891d23c`). This includes the
   `ensure_window_on_screen` fix for borderless fullscreen windows.
-- The local `native/MaaWin32Screencap/quiet-capture-logging.patch` in the
-  application's corresponding source archive removes two repetitive
-  nonfatal messages. Rebuild instructions are in `native/MaaWin32Screencap/README.md`.
-  The upstream archive plus this patch is the corresponding source for the DLL.
+- The upstream archive plus the local patches in `native/MaaWin32Screencap/`
+  is the corresponding source for the DLL. `quiet-capture-logging.patch`
+  removes repetitive nonfatal messages; `foreground-activation.patch` adds
+  a per-manager option to disable foreground activation for DXGI window
+  duplication and ScreenDC. See `native/MaaWin32Screencap/README.md` for
+  rebuild instructions and patch order.
 
 ## SteamP2PInfo and P2P helper components
 

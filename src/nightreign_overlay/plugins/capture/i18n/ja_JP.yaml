@@ -16,6 +16,9 @@ settings:
     printwindow: PrintWindow
     screendc: ScreenDC
     mss: 互換 (mss)
+  foreground_activation:
+    title: キャプチャ時にゲームウィンドウを前面に出す
+    content: DXGI ウィンドウ複製と ScreenDC に適用されます。オフにすると、ウィンドウが隠れているときに正しく認識できないことがあります。
   process:
     title: キャプチャ対象プロセス
     content: 通常はウィンドウタイトルから自動検出します。リモートプレイでは映像を提供するプロセスを指定できます

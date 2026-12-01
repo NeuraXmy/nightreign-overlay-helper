@@ -59,11 +59,21 @@ class Manager:
     METHOD_FOREGROUND = SCREENCAP_METHOD_MASKS["foreground"]
     METHOD_BACKGROUND = SCREENCAP_METHOD_MASKS["background"]
 
-    def __init__(self, dll_dir: Path, hwnd: int, methods: int) -> None:
+    def __init__(
+        self, dll_dir: Path, hwnd: int, methods: int, *, allow_foreground_activation: bool = True
+    ) -> None:
         dll_path = dll_dir / "MaaWin32Screencap.dll"
         self._dll = ctypes.CDLL(str(dll_path))
         self._configure_api()
-        self._handle = self._dll.MaaWSManagerCreate(hwnd, methods)
+        if allow_foreground_activation or not (methods & self.METHOD_FOREGROUND):
+            self._handle = self._dll.MaaWSManagerCreate(hwnd, methods)
+        else:
+            create = getattr(self._dll, "MaaWSManagerCreateEx", None)
+            if create is None:
+                raise RuntimeError("MaaWin32Screencap.dll does not support disabling foreground activation")
+            create.restype = ctypes.c_void_p
+            create.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_ubyte]
+            self._handle = create(hwnd, methods, False)
         if not self._handle:
             raise RuntimeError("MaaWSManagerCreate failed")
 

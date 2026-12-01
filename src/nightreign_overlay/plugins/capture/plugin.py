@@ -8,8 +8,8 @@ Threading model (the GUI thread never touches a backend, the capture thread neve
   that created it) and detaches each image into an immutable frame.
 
 The two sides only talk through queued signals carrying plain values or immutable frames. Every request
-carries the plugin's ``generation``; results from an older generation are discarded on mode/process switch
-or stop.
+carries the plugin's ``generation``; results from an older generation are discarded when the backend
+settings change or capture stops.
 """
 
 from __future__ import annotations
@@ -136,8 +136,8 @@ class CapturePlugin(Plugin):
         requires=("input", "region"),
     )
 
-    # GUI thread -> capture thread: (request id, generation, mode, process, hdr).
-    _grab_requested = pyqtSignal(int, int, str, str, bool)
+    # GUI thread -> capture thread: (request id, generation, mode, process, hdr, allow foreground activation).
+    _grab_requested = pyqtSignal(int, int, str, str, bool, bool)
     # GUI thread -> capture thread: release the current backend.
     _close_requested = pyqtSignal()
 
@@ -152,6 +152,7 @@ class CapturePlugin(Plugin):
         self._latest_frame: FrameCaptured | None = None
         self.config.mode.valueChanged.connect(self._on_capture_settings_changed)
         self.config.process.valueChanged.connect(self._on_capture_settings_changed)
+        self.config.allow_foreground_activation.valueChanged.connect(self._on_capture_settings_changed)
         self._stream_owners: dict[str, int] = {}
         # All of the following are GUI-thread state only.
         self._thread: QThread | None = None
@@ -264,9 +265,10 @@ class CapturePlugin(Plugin):
                 "mss" if self.config.mode.value == "mss" else None,
             )
         self.ctx.log.info(
-            "Capture settings changed: mode=%s, process=%s",
+            "Capture settings changed: mode=%s, process=%s, allow_foreground_activation=%s",
             self.config.mode.value,
             self.config.process.value or "(auto detect)",
+            self.config.allow_foreground_activation.value,
         )
 
     def _set_capture_testing(self, active: bool) -> None:
@@ -344,6 +346,7 @@ class CapturePlugin(Plugin):
             self.config.mode.value,
             self.config.process.value,
             self.config.hdr_processing.value,
+            self.config.allow_foreground_activation.value,
         )
         return request_id
 
@@ -434,8 +437,17 @@ class CapturePlugin(Plugin):
         mode_card.hBoxLayout.insertWidget(
             mode_card.hBoxLayout.count() - 1, self._setup.create_button(mode_card)
         )
+        section.addCards(mode_card)
+        if sys.platform == "win32":
+            section.addCard(
+                ConfigSwitchCard(
+                    self.config.allow_foreground_activation,
+                    FluentIcon.FIT_PAGE,
+                    self.ctx.tr("settings.foreground_activation.title"),
+                    self.ctx.tr("settings.foreground_activation.content"),
+                )
+            )
         section.addCards(
-            mode_card,
             process_card,
             ConfigRangeCard(
                 self.config.interval_ms,
@@ -480,18 +492,26 @@ class _CaptureWorker(QObject):
         self._root_dir = root_dir
         self._log = log
         self._backend: _AutoCapture | _MaaCapture | _MssCapture | None = None
-        self._backend_key: tuple[str, str] | str | None = None
+        self._backend_key: tuple[str, str, bool] | None = None
         self._last_error: tuple[str, str, type[Exception], str] | None = None
         self._last_error_time = 0.0
-        self._request_key: tuple[str, str] | None = None
+        self._request_key: tuple[str, str, bool] | None = None
         self._waiting = False
         self._retry_at = 0.0
         self._retry_delay = 1.0
 
-    @pyqtSlot(int, int, str, str, bool)
-    def grab(self, request_id: int, generation: int, mode: str, process: str, hdr: bool) -> None:
+    @pyqtSlot(int, int, str, str, bool, bool)
+    def grab(
+        self,
+        request_id: int,
+        generation: int,
+        mode: str,
+        process: str,
+        hdr: bool,
+        allow_foreground_activation: bool,
+    ) -> None:
         frame = None
-        key = (mode, process)
+        key = (mode, process, allow_foreground_activation)
         if self._request_key != key:
             self.close()
             self._request_key = key
@@ -499,7 +519,7 @@ class _CaptureWorker(QObject):
             self.grabbed.emit(request_id, generation, None)
             return
         try:
-            image = self._grab(mode, process)
+            image = self._grab(mode, process, allow_foreground_activation)
         except _CaptureWindowUnavailableError as error:
             if not self._waiting:
                 self._log.warning(
@@ -539,22 +559,26 @@ class _CaptureWorker(QObject):
             return "mss"
         return getattr(self._backend, "selected_method", None) or ""
 
-    def _grab(self, mode: str, process: str) -> QImage | None:
+    def _grab(self, mode: str, process: str, allow_foreground_activation: bool) -> QImage | None:
         """Get a fresh, owned image that remains valid after the next grab or backend close."""
-        key = (mode, process)
+        key = (mode, process, allow_foreground_activation)
         if self._backend_key != key:
             self._close_backend()
         if self._backend is None:
-            self._backend = self._open(mode, process)
+            self._backend = self._open(mode, process, allow_foreground_activation)
             self._backend_key = key
         image = self._backend.grab()
         if image is None and mode != "auto":
             self._close_backend()
         return image
 
-    def _open(self, mode: str, process: str) -> _AutoCapture | _MaaCapture | _MssCapture:
+    def _open(
+        self, mode: str, process: str, allow_foreground_activation: bool
+    ) -> _AutoCapture | _MaaCapture | _MssCapture:
         if mode == "auto":
-            backend = _AutoCapture(self._root_dir, process, self._log)
+            backend = _AutoCapture(
+                self._root_dir, process, self._log, allow_foreground_activation=allow_foreground_activation
+            )
             self._log.info("Capture backend: auto (Maa)")
             return backend
         if mode == "mss":
@@ -562,7 +586,9 @@ class _CaptureWorker(QObject):
             return _MssCapture()
         if sys.platform != "win32":
             raise RuntimeError("Capture mode requires Windows; choose the mss compatibility mode")
-        backend = _MaaCapture(self._root_dir, mode, process)
+        backend = _MaaCapture(
+            self._root_dir, mode, process, allow_foreground_activation=allow_foreground_activation
+        )
         backend.connect()
         self._log.info(
             "Capture backend: %s (process %s, method %s)",
@@ -593,10 +619,13 @@ class _CaptureWorker(QObject):
 class _AutoCapture:
     """Legacy automatic backend for standalone diagnostics; not a user-selectable capture mode."""
 
-    def __init__(self, plugin_dir: Path, process: str, log: logging.Logger) -> None:
+    def __init__(
+        self, plugin_dir: Path, process: str, log: logging.Logger, *, allow_foreground_activation: bool = True
+    ) -> None:
         self._plugin_dir = plugin_dir
         self._process = process
         self._log = log
+        self._allow_foreground_activation = allow_foreground_activation
         self._maa: _MaaCapture | None = None
         self._waiting_logged = False
 
@@ -610,7 +639,12 @@ class _AutoCapture:
         if self._maa is None:
             candidate = None
             try:
-                candidate = _MaaCapture(self._plugin_dir, "auto", self._process)
+                candidate = _MaaCapture(
+                    self._plugin_dir,
+                    "auto",
+                    self._process,
+                    allow_foreground_activation=self._allow_foreground_activation,
+                )
                 candidate.connect()
             except Exception as error:
                 if candidate is not None:
@@ -646,10 +680,13 @@ class _AutoCapture:
 class _MaaCapture:
     """Minimal ctypes bridge for the MaaWin32Screencap manager."""
 
-    def __init__(self, plugin_dir: Path, mode: str, process: str = "") -> None:
+    def __init__(
+        self, plugin_dir: Path, mode: str, process: str = "", *, allow_foreground_activation: bool = True
+    ) -> None:
         self._plugin_dir = plugin_dir
         self._mode = mode
         self._process = process
+        self._allow_foreground_activation = allow_foreground_activation
         self.selected_method: str | None = None
         self._manager: Manager | None = None
         self._hwnd: int | None = None
@@ -682,7 +719,9 @@ class _MaaCapture:
         methods = SCREENCAP_METHOD_MASKS.get(self._mode)
         if methods is None:
             raise RuntimeError(f"Unknown capture mode '{self._mode}'")
-        manager = Manager(dll_dir, hwnd, methods)
+        manager = Manager(
+            dll_dir, hwnd, methods, allow_foreground_activation=self._allow_foreground_activation
+        )
         try:
             if not manager.connect():
                 raise RuntimeError("MaaWin32Screencap could not connect to the game window")

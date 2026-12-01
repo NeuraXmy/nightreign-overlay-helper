@@ -16,6 +16,9 @@ settings:
     printwindow: PrintWindow
     screendc: ScreenDC
     mss: 相容 (mss)
+  foreground_activation:
+    title: 允許截圖將遊戲視窗帶到前景
+    content: 適用於 DXGI 視窗複製和 ScreenDC。關閉後不會主動帶到前景，但視窗被遮擋時可能無法正確辨識。
   process:
     title: 擷取程序
     content: 預設依視窗標題自動偵測；使用串流等方式時，可以指定提供遊戲畫面的程序

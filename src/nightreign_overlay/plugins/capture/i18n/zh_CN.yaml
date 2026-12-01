@@ -16,6 +16,9 @@ settings:
     printwindow: PrintWindow
     screendc: ScreenDC
     mss: 兼容 (mss)
+  foreground_activation:
+    title: 允许截图将游戏窗口拉到前台
+    content: 适用于 DXGI 窗口复制和 ScreenDC。关闭后不会主动拉到前台，但窗口被遮挡时可能无法正确识别。
   process:
     title: 截图进程
     content: 默认按窗口标题自动检测；使用串流等方式时，可以指定提供游戏画面的进程

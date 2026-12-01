@@ -88,6 +88,7 @@ assert material._cap.get_providers() == ["CPUExecutionProvider"]
 if sys.platform == "win32":
     library = ctypes.CDLL(str(plugins / "capture/native/MaaWin32Screencap.dll"))
     assert library.MaaWSManagerCreate
+    assert library.MaaWSManagerCreateEx
 manager.shutdown()
 print("Unicode installation resources loaded")
 """

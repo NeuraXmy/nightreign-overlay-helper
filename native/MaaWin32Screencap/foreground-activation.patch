@@ -1,0 +1,168 @@
+diff --git a/include/MaaWin32Screencap/DesktopDupWindowScreencap.h b/include/MaaWin32Screencap/DesktopDupWindowScreencap.h
+index 11828fa..05814eb 100644
+--- a/include/MaaWin32Screencap/DesktopDupWindowScreencap.h
++++ b/include/MaaWin32Screencap/DesktopDupWindowScreencap.h
+@@ -13,8 +13,9 @@ MWS_NS_BEGIN
+ class DesktopDupWindowScreencap : public DesktopDupScreencap
+ {
+ public:
+-    explicit DesktopDupWindowScreencap(HWND hwnd)
++    explicit DesktopDupWindowScreencap(HWND hwnd, bool allow_foreground_activation = true)
+         : DesktopDupScreencap(hwnd)
++        , allow_foreground_activation_(allow_foreground_activation)
+     {
+     }
+
+@@ -24,6 +25,7 @@ public: // from ScreencapBase
+     virtual std::optional<Image> screencap() override;
+
+ private:
++    bool allow_foreground_activation_;
+     RECT get_window_client_rect_screen() const;
+     RECT get_output_desktop_coordinates() const;
+ };
+diff --git a/include/MaaWin32Screencap/MaaWSCustomScreencap.h b/include/MaaWin32Screencap/MaaWSCustomScreencap.h
+index eeff752..f055cd7 100644
+--- a/include/MaaWin32Screencap/MaaWSCustomScreencap.h
++++ b/include/MaaWin32Screencap/MaaWSCustomScreencap.h
+@@ -103,6 +103,9 @@ extern "C"
+     // methods 为参与测速的内置截图方式位掩码；只使用自定义单元时传 MAA_WS_METHOD_NONE。
+     MAA_WS_EXPORT MaaWSManagerHandle MaaWSManagerCreate(void* hwnd, MaaWSMethod methods);
+
++    // As above, but 0 skips foreground recovery for DXGI DesktopDup Window and ScreenDC.
++    MAA_WS_EXPORT MaaWSManagerHandle MaaWSManagerCreateEx(void* hwnd, MaaWSMethod methods, MaaWSBool allow_foreground_activation);
++
+     MAA_WS_EXPORT void MaaWSManagerDestroy(MaaWSManagerHandle handle);
+
+     // 注册外部自定义截图单元（用 C 回调实现，包装为 CustomScreencapBridge 参与测速）。
+diff --git a/include/MaaWin32Screencap/ScreenDCScreencap.h b/include/MaaWin32Screencap/ScreenDCScreencap.h
+index 2935edb..ec1fafc 100644
+--- a/include/MaaWin32Screencap/ScreenDCScreencap.h
++++ b/include/MaaWin32Screencap/ScreenDCScreencap.h
+@@ -13,8 +13,9 @@ MWS_NS_BEGIN
+ class ScreenDCScreencap : public ScreencapBase
+ {
+ public:
+-    explicit ScreenDCScreencap(HWND hwnd)
++    explicit ScreenDCScreencap(HWND hwnd, bool allow_foreground_activation = true)
+         : hwnd_(hwnd)
++        , allow_foreground_activation_(allow_foreground_activation)
+     {
+     }
+
+@@ -25,6 +26,7 @@ public: // from ScreencapBase
+
+ private:
+     HWND hwnd_ = nullptr;
++    bool allow_foreground_activation_;
+ };
+
+ MWS_NS_END
+\ No newline at end of file
+diff --git a/include/MaaWin32Screencap/ScreencapMgr.h b/include/MaaWin32Screencap/ScreencapMgr.h
+index 4546f53..a9f1847 100644
+--- a/include/MaaWin32Screencap/ScreencapMgr.h
++++ b/include/MaaWin32Screencap/ScreencapMgr.h
+@@ -61,7 +61,7 @@ inline const char* method_name(ScreencapMethod method)
+ class ScreencapMgr
+ {
+ public:
+-    explicit ScreencapMgr(HWND hwnd = nullptr);
++    explicit ScreencapMgr(HWND hwnd = nullptr, bool allow_foreground_activation = true);
+
+     // ★ 外部继承接口入口：注册自定义截图单元（继承 ScreencapBase）。
+     // 注册后与内置单元一起参与测速选择；成功返回 true。
+@@ -105,6 +105,7 @@ private:
+     std::shared_ptr<ScreencapBase> speed_test();
+
+     HWND hwnd_ = nullptr;
++    bool allow_foreground_activation_;
+     ScreencapMethod builtin_methods_ = Method_All;
+
+     std::map<std::string, UnitEntry> units_;
+diff --git a/source/CustomScreencap.cpp b/source/CustomScreencap.cpp
+index d01e05c..edc2b88 100644
+--- a/source/CustomScreencap.cpp
++++ b/source/CustomScreencap.cpp
+@@ -48,8 +48,8 @@ private:
+ class ManagerHandleImpl
+ {
+ public:
+-    explicit ManagerHandleImpl(HWND hwnd, MaaWSMethod methods)
+-        : mgr_(hwnd)
++    explicit ManagerHandleImpl(HWND hwnd, MaaWSMethod methods, bool allow_foreground_activation)
++        : mgr_(hwnd, allow_foreground_activation)
+     {
+         mgr_.set_builtin_methods(static_cast<ScreencapMethod>(methods));
+     }
+@@ -148,7 +148,12 @@ extern "C"
+
+     MaaWSManagerHandle MaaWSManagerCreate(void* hwnd, MaaWSMethod methods)
+     {
+-        auto impl = std::make_unique<ManagerHandleImpl>(reinterpret_cast<HWND>(hwnd), methods);
++        return MaaWSManagerCreateEx(hwnd, methods, 1);
++    }
++
++    MaaWSManagerHandle MaaWSManagerCreateEx(void* hwnd, MaaWSMethod methods, MaaWSBool allow_foreground_activation)
++    {
++        auto impl = std::make_unique<ManagerHandleImpl>(reinterpret_cast<HWND>(hwnd), methods, allow_foreground_activation != 0);
+         return impl.release();
+     }
+
+diff --git a/source/DesktopDupWindowScreencap.cpp b/source/DesktopDupWindowScreencap.cpp
+index a932992..d838e91 100644
+--- a/source/DesktopDupWindowScreencap.cpp
++++ b/source/DesktopDupWindowScreencap.cpp
+@@ -16,7 +16,9 @@ std::optional<Image> DesktopDupWindowScreencap::screencap()
+     }
+
+     // Background capture is still attempted if Windows will not grant foreground focus.
+-    ensure_foreground_with_cooldown(hwnd_);
++    if (allow_foreground_activation_) {
++        ensure_foreground_with_cooldown(hwnd_);
++    }
+
+     // Ensure the window is fully visible on the monitor before screencap
+     if (!ensure_window_on_screen(hwnd_)) {
+diff --git a/source/ScreenDCScreencap.cpp b/source/ScreenDCScreencap.cpp
+index 414fda5..8acdad8 100644
+--- a/source/ScreenDCScreencap.cpp
++++ b/source/ScreenDCScreencap.cpp
+@@ -14,7 +14,9 @@ std::optional<Image> ScreenDCScreencap::screencap()
+     }
+
+     // Background capture is still attempted if Windows will not grant foreground focus.
+-    ensure_foreground_with_cooldown(hwnd_);
++    if (allow_foreground_activation_) {
++        ensure_foreground_with_cooldown(hwnd_);
++    }
+
+     // Ensure the window is fully visible on the monitor before screencap
+     if (!ensure_window_on_screen(hwnd_)) {
+diff --git a/source/ScreencapMgr.cpp b/source/ScreencapMgr.cpp
+index de6dec4..46e9ed9 100644
+--- a/source/ScreencapMgr.cpp
++++ b/source/ScreencapMgr.cpp
+@@ -13,8 +13,9 @@
+
+ MWS_NS_BEGIN
+
+-ScreencapMgr::ScreencapMgr(HWND hwnd)
++ScreencapMgr::ScreencapMgr(HWND hwnd, bool allow_foreground_activation)
+     : hwnd_(hwnd)
++    , allow_foreground_activation_(allow_foreground_activation)
+ {
+ }
+
+@@ -49,9 +50,9 @@ void ScreencapMgr::build_builtin_units()
+     add(Method_GDI, "GDI", std::make_shared<GdiScreencap>(hwnd_));
+     add(Method_FramePool, "FramePool", std::make_shared<FramePoolWithPseudoMinimizeScreencap>(hwnd_));
+     add(Method_DXGI_DesktopDup, "DXGI_DesktopDup", std::make_shared<DesktopDupScreencap>(hwnd_));
+-    add(Method_DXGI_DesktopDup_Window, "DXGI_DesktopDup_Window", std::make_shared<DesktopDupWindowScreencap>(hwnd_));
++    add(Method_DXGI_DesktopDup_Window, "DXGI_DesktopDup_Window", std::make_shared<DesktopDupWindowScreencap>(hwnd_, allow_foreground_activation_));
+     add(Method_PrintWindow, "PrintWindow", std::make_shared<PrintWindowWithPseudoMinimizeScreencap>(hwnd_));
+-    add(Method_ScreenDC, "ScreenDC", std::make_shared<ScreenDCScreencap>(hwnd_));
++    add(Method_ScreenDC, "ScreenDC", std::make_shared<ScreenDCScreencap>(hwnd_, allow_foreground_activation_));
+ }
+
+ bool ScreencapMgr::connect()

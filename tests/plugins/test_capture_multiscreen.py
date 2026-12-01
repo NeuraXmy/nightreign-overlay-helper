@@ -42,7 +42,7 @@ def test_dll_window_pixels_map_to_global_calibration(tmp_path, monkeypatch, mode
     )
 
     # A callable factory exposes the same method masks as the ctypes manager.
-    def factory(*_args):
+    def factory(*_args, **_kwargs):
         return manager
 
     factory.METHOD_FOREGROUND = 40
@@ -158,7 +158,7 @@ def test_win32_geometry_restores_thread_dpi_context(monkeypatch, success):
 def test_non_windows_auto_mode_waits_for_maa(monkeypatch):
     monkeypatch.setattr(capture, "sys", SimpleNamespace(platform="darwin"))
     worker = capture._CaptureWorker(Path(), SimpleNamespace(info=lambda *_args: None))
-    assert worker._grab("auto", "") is None
+    assert worker._grab("auto", "", True) is None
     worker.close()
 
 

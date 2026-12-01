@@ -1,5 +1,6 @@
 """Capture backend regression tests without Windows or desktop permissions."""
 
+import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,14 +8,17 @@ from types import SimpleNamespace
 import pytest
 from PyQt6.QtCore import QEventLoop, QPoint, QThread, QTimer
 from PyQt6.QtGui import QImage
+from PyQt6.QtWidgets import QWidget
 
+from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import ForegroundPolicy
 from nightreign_overlay.core.i18n import Translator
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.plugin.context import PluginContext
 from nightreign_overlay.plugins.capture import plugin as capture
-from nightreign_overlay.plugins.capture.win32 import Manager
+from nightreign_overlay.plugins.capture.config import CaptureConfig
+from nightreign_overlay.plugins.capture.win32 import SCREENCAP_METHOD_MASKS, Manager
 
 
 def _request(plugin: capture.CapturePlugin):
@@ -61,7 +65,7 @@ def test_auto_prefers_maa_on_windows(tmp_path, monkeypatch):
     monkeypatch.setattr(
         capture,
         "_MaaCapture",
-        lambda *_args: SimpleNamespace(
+        lambda *_args, **_kwargs: SimpleNamespace(
             connect=lambda: None, selected_method="auto", grab=lambda: image, close=lambda: None
         ),
     )
@@ -74,7 +78,7 @@ def test_auto_prefers_maa_on_windows(tmp_path, monkeypatch):
 def test_auto_waits_when_maa_is_unavailable(tmp_path, monkeypatch):
     monkeypatch.setattr(capture, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(
-        capture, "_MaaCapture", lambda *_args: (_ for _ in ()).throw(RuntimeError("unavailable"))
+        capture, "_MaaCapture", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("unavailable"))
     )
     monkeypatch.setattr(capture, "_MssCapture", lambda: pytest.fail("auto must not use mss"))
     backend = capture._AutoCapture(tmp_path, "", SimpleNamespace(info=lambda *_args, **_kwargs: None))
@@ -108,6 +112,46 @@ def test_selected_mode_uses_dll_and_switch_releases_backend(plugin, monkeypatch)
     loop.exec()
     assert closed == [True] and plugin.latest_frame is None
     assert plugin._worker is not None  # Switching does not run native connect until a frame is needed.
+
+
+@pytest.mark.parametrize("mode", ["dxgi_desktop_dup_window", "screendc"])
+def test_foreground_activation_switch_reopens_same_method(plugin, store, monkeypatch, mode):
+    plugin.ctx.services.register(capture.HotkeyApi, SimpleNamespace(binding=lambda _action, default: default))
+    received = []
+    closed = []
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    image.fill(0xFF112233)
+
+    def open_backend(path, mode, process, *, allow_foreground_activation):
+        received.append((mode, allow_foreground_activation))
+        return _stub_backend(image, closed)()
+
+    monkeypatch.setattr(capture, "_MaaCapture", open_backend)
+    plugin.config.mode.set(mode)
+    parent = QWidget()
+    panel = plugin.create_settings_widget(parent)
+    card = next(
+        card
+        for card in panel.findChildren(capture.ConfigSwitchCard)
+        if card.item is plugin.config.allow_foreground_activation
+    )
+    assert card.switchButton.isChecked()
+    assert _request(plugin).image is image
+
+    card.switchButton.setChecked(False)
+    assert plugin.latest_frame is None
+    assert plugin.config.allow_foreground_activation.value is False
+    store.flush()
+    reloaded = ConfigStore(store.path).bind(CaptureConfig, plugin.config.namespace)
+    assert reloaded.allow_foreground_activation.value is False
+    assert _request(plugin).image is image
+    assert received == [(mode, True), (mode, False)]
+    assert closed == [True]
+
+    card.switchButton.setChecked(True)
+    assert _request(plugin).image is image
+    assert received[-1] == (mode, True)
+    assert closed == [True, True]
 
 
 def test_selected_mss_mode_uses_mss_backend(plugin, monkeypatch):
@@ -292,8 +336,8 @@ def test_result_is_discarded_if_detection_becomes_disallowed(plugin, monkeypatch
 def test_failure_retries_selected_backend_without_desktop_fallback(plugin, monkeypatch):
     attempts = []
 
-    def unavailable(*args):
-        attempts.append(args)
+    def unavailable(*args, **kwargs):
+        attempts.append((args, kwargs))
         raise RuntimeError("Game not started")
 
     monkeypatch.setattr(capture, "_MaaCapture", unavailable)
@@ -304,9 +348,18 @@ def test_failure_retries_selected_backend_without_desktop_fallback(plugin, monke
 
 
 @pytest.mark.parametrize(
-    "mode,mask", [("auto", 2**64 - 1), ("foreground", 40), ("background", 18), ("gdi", 1), ("screendc", 32)]
+    "mode,mask",
+    [
+        ("auto", 2**64 - 1),
+        ("foreground", 40),
+        ("background", 18),
+        ("gdi", 1),
+        ("dxgi_desktop_dup_window", 8),
+        ("screendc", 32),
+    ],
 )
-def test_dll_receives_only_requested_methods(tmp_path, monkeypatch, mode, mask):
+@pytest.mark.parametrize("allow_foreground_activation", [True, False])
+def test_dll_receives_only_requested_methods(tmp_path, monkeypatch, mode, mask, allow_foreground_activation):
     from nightreign_overlay.plugins.capture import win32
 
     (tmp_path / "native").mkdir()
@@ -317,8 +370,8 @@ def test_dll_receives_only_requested_methods(tmp_path, monkeypatch, mode, mask):
         METHOD_FOREGROUND = Manager.METHOD_FOREGROUND
         METHOD_BACKGROUND = Manager.METHOD_BACKGROUND
 
-        def __init__(self, path, hwnd, methods):
-            calls.append((hwnd, methods))
+        def __init__(self, path, hwnd, methods, *, allow_foreground_activation):
+            calls.append((hwnd, methods, allow_foreground_activation))
 
         def connect(self):
             return True
@@ -339,11 +392,21 @@ def test_dll_receives_only_requested_methods(tmp_path, monkeypatch, mode, mask):
         return next((hwnd for hwnd in matching_windows if accept(hwnd)), None)
 
     monkeypatch.setattr(win32, "find_window_by_title", find_game_window)
-    backend = capture._MaaCapture(tmp_path, mode)
+    backend = capture._MaaCapture(tmp_path, mode, allow_foreground_activation=allow_foreground_activation)
     backend.connect()
-    assert calls == [(123, mask)] and backend.selected_method == "test-method"
+    assert calls == [(123, mask, allow_foreground_activation)]
+    assert backend.selected_method == "test-method"
     backend.close()
     assert calls[-1] == "closed"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires the bundled Windows DLL")
+@pytest.mark.parametrize("mode", ["dxgi_desktop_dup_window", "screendc"])
+def test_bundled_dll_can_disable_foreground_activation(mode):
+    # Exercise the exported constructor without grabbing pixels or touching a real window.
+    dll_dir = Path(capture.__file__).parent / "native"
+    manager = Manager(dll_dir, 0, SCREENCAP_METHOD_MASKS[mode], allow_foreground_activation=False)
+    manager.close()
 
 
 def test_pinned_capture_process_resolves_hwnd_by_process(tmp_path, monkeypatch):
@@ -354,7 +417,7 @@ def test_pinned_capture_process_resolves_hwnd_by_process(tmp_path, monkeypatch):
     calls = []
 
     class FakeManager:
-        def __init__(self, path, hwnd, methods):
+        def __init__(self, path, hwnd, methods, *, allow_foreground_activation):
             calls.append((hwnd, methods))
 
         def connect(self):
@@ -390,25 +453,25 @@ def test_repeated_capture_failures_are_throttled_and_recovery_is_logged(qapp, mo
     frames = []
     worker.grabbed.connect(lambda *_args: frames.append(_args[-1]))
 
-    def fail(mode, process):
+    def fail(mode, process, allow_foreground_activation):
         raise RuntimeError("game window not found")
 
     monkeypatch.setattr(worker, "_grab", fail)
     with caplog.at_level(logging.INFO):
         for index in range(100):
-            worker.grab(index, 0, "background", "", False)
+            worker.grab(index, 0, "background", "", False, True)
         assert sum("Capture failed" in message for message in caplog.messages) == 1
         clock[0] = 61
-        worker.grab(100, 0, "background", "", False)
+        worker.grab(100, 0, "background", "", False, True)
         assert sum("Capture failed" in message for message in caplog.messages) == 2
         image = QImage(2, 2, QImage.Format.Format_RGB32)
         image.fill(0)
-        monkeypatch.setattr(worker, "_grab", lambda mode, process: image)
-        worker.grab(101, 0, "background", "", False)
+        monkeypatch.setattr(worker, "_grab", lambda *_args: image)
+        worker.grab(101, 0, "background", "", False, True)
         assert frames[-1] is not None
         assert "Capture recovered in background mode" in caplog.messages
         monkeypatch.setattr(worker, "_grab", fail)
-        worker.grab(102, 0, "background", "", False)
+        worker.grab(102, 0, "background", "", False, True)
         assert sum("Capture failed" in message for message in caplog.messages) == 3
 
 
@@ -421,7 +484,7 @@ def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatc
     attempts, frames = [], []
     worker.grabbed.connect(lambda *_args: frames.append(_args[-1]))
 
-    def unavailable(mode, process):
+    def unavailable(mode, process, allow_foreground_activation):
         attempts.append(clock[0])
         raise capture._CaptureWindowUnavailableError("Game window not found")
 
@@ -429,7 +492,7 @@ def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatc
     with caplog.at_level(logging.INFO):
         for tick in range(241):
             clock[0] = tick / 4
-            worker.grab(tick, 0, "dxgi_desktop_dup", "", False)
+            worker.grab(tick, 0, "dxgi_desktop_dup", "", False, True)
         assert attempts == [0, *range(1, 60, 2)]
         assert len(frames) == 241 and all(frame is None for frame in frames)
         assert len(caplog.records) == 1
@@ -439,17 +502,17 @@ def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatc
         image.fill(0)
         monkeypatch.setattr(worker, "_grab", lambda *_args: image)
         clock[0] = 62
-        worker.grab(241, 0, "dxgi_desktop_dup", "", False)
+        worker.grab(241, 0, "dxgi_desktop_dup", "", False, True)
         assert frames[-1] is not None
         assert "Capture recovered in dxgi_desktop_dup mode" in caplog.messages
         monkeypatch.setattr(worker, "_grab", unavailable)
-        worker.grab(242, 0, "dxgi_desktop_dup", "", False)
+        worker.grab(242, 0, "dxgi_desktop_dup", "", False, True)
         assert worker._retry_at == 63  # A new waiting episode starts at one second again.
         assert sum(record.levelno == logging.WARNING for record in caplog.records) == 2
     worker.close()
 
 
-@pytest.mark.parametrize("change", ["mode", "process", "close"])
+@pytest.mark.parametrize("change", ["mode", "process", "foreground_activation", "close"])
 def test_capture_retry_wait_is_reset_when_target_changes(qapp, monkeypatch, change):
     import logging
 
@@ -457,18 +520,23 @@ def test_capture_retry_wait_is_reset_when_target_changes(qapp, monkeypatch, chan
     worker = capture._CaptureWorker(Path(), logging.getLogger("test.capture.reset"))
     attempts = []
 
-    def unavailable(mode, process):
+    def unavailable(mode, process, allow_foreground_activation):
         attempts.append((mode, process))
         raise capture._CaptureWindowUnavailableError("No window")
 
     monkeypatch.setattr(worker, "_grab", unavailable)
-    worker.grab(0, 0, "framepool", "", False)
-    worker.grab(1, 0, "framepool", "", False)
+    worker.grab(0, 0, "framepool", "", False, True)
+    worker.grab(1, 0, "framepool", "", False, True)
     assert len(attempts) == 1
     if change == "close":
         worker.close()
     worker.grab(
-        2, 0, "mss" if change == "mode" else "framepool", "other.exe" if change == "process" else "", False
+        2,
+        0,
+        "mss" if change == "mode" else "framepool",
+        "other.exe" if change == "process" else "",
+        False,
+        change != "foreground_activation",
     )
     assert len(attempts) == 2
     worker.close()
