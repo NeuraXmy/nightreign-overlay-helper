@@ -17,6 +17,23 @@ Release 更新日志只记录用户关心的功能变化、使用体验改进和
 | --- | --- | --- |
 | 2026-10-19 | [22 项问题与风险](2026-10-19-audit.md) | [18 项修复及验证范围](2026-10-19-fixes.md)；A14、A16、A18、A19 按维护决定保留 |
 
+### 手动发布：`v1.0.6`（2026-12-03）
+
+- 构建基线：`6dc07d59c32316f90d49f51f3e7d321626bbb04b`。Windows x64 本地构建；推送后仅取消本 tag 的
+  [自动发布任务](https://github.com/NeuraXmy/nightreign-overlay-helper/actions/runs/46929065562)，未使用 CI 构建产物。
+- [GitHub](https://github.com/NeuraXmy/nightreign-overlay-helper/releases/tag/v1.0.6) 已设为 Latest，发布程序和对应源码 ZIP；
+  [CNB](https://cnb.cool/NeuraXmy/nightreign-overlay-helper/-/releases/tag/v1.0.6) 的
+  [云原生同步](https://cnb.cool/NeuraXmy/nightreign-overlay-helper/-/build/logs/cnb-b2p-1k8rrfue5) 发布同一程序 ZIP。
+  正文见 [中英文发布说明](v1.0.6.md)。
+- Gitee 上传被仓库附件总配额 `1 GB` 拒绝。已撤回本次无附件的 Release，保留镜像 tag 和历史版本。解除配额限制后可用同一 ZIP 补同步，不必重建。
+- GitHub 附件的大小和 SHA-256 与本地一致，两条公开下载链接的匿名范围读取通过；CNB 匿名全量下载校验通过。
+  客户端匿名更新检查可获取 CNB 的 `v1.0.6` 下载链接；核验时 GitHub Latest 和 Atom 已指向本版本，匿名列表 API 尚未返回本版本。
+  程序 ZIP 为 `207822960` 字节，SHA-256 `ac1227ee3db393b6dc099e3e979f85bfa1dc8b56fd9fc404b5db6adf221735b9`；
+  源码 ZIP 为 `203598916` 字节，SHA-256 `fb86504509ddfe9785e72932c69aa4b228ab2829fb8a93dec9c093c237761d90`。
+- Ruff、资源加载、两套 .NET 回归、原生截图测试程序构建、后台辅助程序启动及许可证和对应源码校验通过。
+  Python 默认回归 1819 项通过、1 项跳过（新编译的辅助程序启动检查在构建中单独通过），完整血条录像 benchmark 8 项通过。
+  未做分发主程序的交互式启动/UAC、真实游戏截图、Steam 联机、HDR 或多屏验收。
+
 ### 手动发布：`v1.0.6-dev2`（2026-12-01）
 
 - 构建基线：`fa9a3ca69d5d5d27eff74d0ce6d3c363150da111`。按要求在 Windows x64 本地构建；
