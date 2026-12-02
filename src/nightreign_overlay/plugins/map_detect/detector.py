@@ -40,6 +40,8 @@ log = get_logger(__name__)
 CV2_RESIZE_METHOD = cv2.INTER_CUBIC
 PIL_RESAMPLE_METHOD = Image.Resampling.BICUBIC
 _GC_DRAW_INTERVAL = 5
+# (pattern ID, construction type): these points are not drawn as event locations.
+_HIDDEN_EVENT_POINTS = {(252, 21500), (1140, 20000)}
 
 
 def open_pil_image(path: str, size: tuple[int, int] | None = None) -> Image.Image:
@@ -1147,7 +1149,7 @@ class MapDetector:
                     )
                 )
             # 特殊事件（癫火塔除外）
-            if 200 <= ctype // 100 <= 215:
+            if 200 <= ctype // 100 <= 215 and (pattern.id, ctype) not in _HIDDEN_EVENT_POINTS:
                 icons.append(((x, y), event_icon))
                 y += scale_size(15)
                 texts.append(

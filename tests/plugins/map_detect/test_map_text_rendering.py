@@ -100,3 +100,29 @@ def test_only_english_landmark_labels_use_configured_width(monkeypatch, language
     descriptions = [scale for args, scale in drawn if len(args) == 7]
     assert labels and all(scale == expected_scale for scale in labels)
     assert len(descriptions) >= 2 and all(scale == 1.0 for scale in descriptions)
+
+
+@pytest.mark.parametrize(
+    ("pattern_id", "point", "event_name", "has_marker"),
+    [
+        (252, (529, 167), "Day2 巨大水泡", False),
+        (1140, (209, 490), "Day1 虫群", False),
+        (134, (529, 167), "Day2灵庙", True),  # Same point and construction type as #252.
+    ],
+)
+def test_only_selected_event_points_are_hidden(monkeypatch, pattern_id, point, event_name, has_marker):
+    detector = MapDetector(language="zh_CN")
+    pattern = next(p for p in detector.info.patterns if p.id == pattern_id)
+    result = MapPatternMatchResult(pattern=pattern, nightlord=pattern.nightlord, score=0, error=0)
+    icons, labels = [], []
+    monkeypatch.setattr(detector_module, "open_pil_image", lambda path, _size: path)
+    monkeypatch.setattr(detector_module, "draw_icon", lambda _img, pos, icon: icons.append((pos, icon)))
+    monkeypatch.setattr(
+        detector_module, "draw_text", lambda _img, pos, text, *_a, **_kw: labels.append((pos, text))
+    )
+
+    detector._draw_overlay_image(result, (750, 750), 0)
+
+    assert ((point, "icons/event.png") in icons) == has_marker
+    assert (((point[0], point[1] + 15), event_name) in labels) == has_marker
+    assert ((20, 38), f"特殊事件: {event_name}") in labels
