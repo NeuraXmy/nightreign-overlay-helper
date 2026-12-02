@@ -10,10 +10,11 @@ from PyQt6.QtGui import QDesktopServices, QShowEvent
 from PyQt6.QtWidgets import QFileDialog, QWidget
 from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, MessageBox, PushButton, PushSettingCard
 
-from nightreign_overlay.core.app_config import OVERLAY_MODES, THEMES, AppConfig
+from nightreign_overlay.core.app_config import CPU_SCHEDULING_MODES, OVERLAY_MODES, THEMES, AppConfig
 from nightreign_overlay.core.i18n import language_names, tr
 from nightreign_overlay.core.log import LOG_LEVELS, get_logger, set_log_level
 from nightreign_overlay.core.paths import log_dir, user_data_dir
+from nightreign_overlay.platforms import CpuSchedulingState
 from nightreign_overlay.plugin import Plugin, PluginManager, SettingsScope
 from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
@@ -40,15 +41,19 @@ class SettingsPage(ScrollPage):
         parent: QWidget | None = None,
         *,
         defer_content: bool = False,
+        cpu_scheduling: CpuSchedulingState | None = None,
     ) -> None:
         super().__init__("settingsPage", tr("settings.title"), parent)
         self._config = config
         self._store = plugins.config_store
+        self._cpu_scheduling = cpu_scheduling
         self._plugins: list[Plugin] = []
         self._pending_plugins = plugins if defer_content else None
         if not defer_content:
             self._build_content(plugins)
-        config.language.valueChanged.connect(self._on_language_changed)
+        config.language.valueChanged.connect(self._show_restart_hint)
+        if cpu_scheduling is not None:
+            config.cpu_scheduling.valueChanged.connect(self._show_restart_hint)
         config.log_level.valueChanged.connect(set_log_level)
 
     def showEvent(self, event: QShowEvent) -> None:
@@ -136,6 +141,16 @@ class SettingsPage(ScrollPage):
 
     def _init_advanced(self) -> None:
         section = SettingSection(tr("settings.advanced.title"), self.view)
+        if self._cpu_scheduling is not None:
+            section.addCards(
+                ConfigChoiceCard(
+                    self._config.cpu_scheduling,
+                    [(mode, tr(f"settings.cpu_scheduling.{mode}")) for mode in CPU_SCHEDULING_MODES],
+                    FluentIcon.SPEED_HIGH,
+                    tr("settings.cpu_scheduling.title"),
+                    tr(f"settings.cpu_scheduling.status.{self._cpu_scheduling.value}"),
+                ),
+            )
         data_card = PushSettingCard(
             tr("settings.open"),
             FluentIcon.FOLDER,
@@ -240,7 +255,7 @@ class SettingsPage(ScrollPage):
                 log.exception("Plugin %s failed to reset its general settings", plugin.id)
         log.info("General settings reset to defaults.")
 
-    def _on_language_changed(self, _language: str) -> None:
+    def _show_restart_hint(self, _value: str) -> None:
         bar = InfoBar.warning(
             tr("settings.restart.title"),
             tr("settings.restart.content"),

@@ -32,7 +32,7 @@ Please check the following:
 
 1. In general "Settings", the "Detection interval" may be too small, causing screenshots to be analyzed too frequently. The recommended default is 250 ms.
 2. In the map information feature, setting "Recognition result count" too high may use considerable performance.
-3. An overlay may affect system big.LITTLE scheduling. You can use a tool such as Process Lasso to make the helper run only on the efficiency cores.
+3. If the game stutters on a Windows device with a hybrid CPU, first choose **Efficiency cores only** under **Settings → Advanced → CPU core assignment**, then restart the helper. If the setting cannot be applied or does not help, switch back to **System default**, restart, and use a tool such as Process Lasso to adjust the core assignment for the helper only.
 4. Recognition itself requires some processing power.
 
 ## The game stutters when used with frame-generation software such as Lossless Scaling. What can I do?

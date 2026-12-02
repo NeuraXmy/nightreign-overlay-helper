@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+from enum import Enum
+
+
+class CpuSchedulingState(Enum):
+    """Startup result for the helper's process-local CPU scheduling setting."""
+
+    DEFAULT = "default"
+    EFFICIENCY_CORES = "efficiency_cores"
+    FALLBACK = "fallback"
+
 
 class PlatformBackend:
     """Default implementation: every optional capability is unsupported."""
@@ -12,6 +22,12 @@ class PlatformBackend:
     supports_foreground_detection: bool = False
     #: Whether frameless, translucent, always-on-top overlays are expected to render correctly.
     supports_transparent_overlay: bool = False
+    #: Whether this platform offers the optional CPU scheduling setting.
+    supports_cpu_scheduling: bool = False
+
+    def configure_cpu_scheduling(self, efficiency_only: bool) -> CpuSchedulingState:
+        """Apply the requested scheduling for the current process at startup, if available."""
+        return CpuSchedulingState.FALLBACK if efficiency_only else CpuSchedulingState.DEFAULT
 
     def foreground_window_title(self) -> str | None:
         """Title of the window that currently has keyboard focus, or None if unknown."""

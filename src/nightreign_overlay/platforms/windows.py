@@ -6,7 +6,8 @@ import ctypes
 from ctypes import wintypes
 
 from nightreign_overlay.core.log import get_logger
-from nightreign_overlay.platforms.base import PlatformBackend
+from nightreign_overlay.platforms.base import CpuSchedulingState, PlatformBackend
+from nightreign_overlay.platforms.windows_cpu_sets import apply_efficiency_cpu_sets
 
 log = get_logger(__name__)
 
@@ -41,6 +42,20 @@ class WindowsBackend(PlatformBackend):
     name = "windows"
     supports_foreground_detection = True
     supports_transparent_overlay = True
+    supports_cpu_scheduling = True
+
+    def configure_cpu_scheduling(self, efficiency_only: bool) -> CpuSchedulingState:
+        if not efficiency_only:
+            # A new process has no assignment from the previous helper session. Do not touch
+            # externally configured affinity, or even probe the optional APIs in default mode.
+            return CpuSchedulingState.DEFAULT
+        try:
+            count = apply_efficiency_cpu_sets()
+        except (AttributeError, OSError, ValueError, ctypes.ArgumentError) as exc:
+            log.warning("Windows CPU scheduling unchanged; could not select efficiency cores: %s", exc)
+            return CpuSchedulingState.FALLBACK
+        log.info("Windows CPU scheduling: selected %d efficiency logical processors", count)
+        return CpuSchedulingState.EFFICIENCY_CORES
 
     def foreground_window_title(self) -> str | None:
         hwnd = _user32.GetForegroundWindow()

@@ -108,6 +108,14 @@ settings:
     content: Save recent detection images and data for problem reports
   advanced:
     title: Advanced
+  cpu_scheduling:
+    title: CPU core assignment
+    default: System default
+    efficiency_cores: Efficiency cores only
+    status:
+      default: Restart to apply. Affects only the helper’s main process.
+      efficiency_cores: Efficiency cores selected for this session.
+      fallback: Could not select efficiency cores; scheduling unchanged.
   log_level:
     title: Log level
   data_dir:
@@ -152,7 +160,7 @@ settings:
     close: Close
   restart:
     title: Restart required
-    content: Restart to apply the language setting
+    content: Restart to apply the settings change.
     button: Restart now
 about:
   project:

@@ -106,6 +106,14 @@ settings:
     content: 問題報告用に最近の認識画像とデータを保存
   advanced:
     title: 詳細
+  cpu_scheduling:
+    title: CPU コアの割り当て
+    default: システム既定
+    efficiency_cores: 高効率コアのみ
+    status:
+      default: 再起動後に反映されます。対象はヘルパーのメインプロセスのみです。
+      efficiency_cores: 今回の起動では高効率コアが選択されています。
+      fallback: 高効率コアを選択できないため、元のスケジューリングを維持します。
   log_level:
     title: ログレベル
   data_dir:
@@ -147,7 +155,7 @@ settings:
     close: 閉じる
   restart:
     title: 再起動が必要です
-    content: 言語設定は再起動後に反映されます
+    content: 設定の変更は再起動後に反映されます
     button: 今すぐ再起動
 about:
   project:

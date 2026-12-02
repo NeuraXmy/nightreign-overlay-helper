@@ -11,6 +11,7 @@ from nightreign_overlay.core.game_window import GameWindowMonitor
 from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.meta import APP_NAME
+from nightreign_overlay.platforms import CpuSchedulingState
 from nightreign_overlay.plugin import PLUGIN_KIND_DISPLAY_ORDER, PluginManager, SettingsScope
 from nightreign_overlay.ui.components.page import LazyPage
 from nightreign_overlay.ui.overlay import OverlayManager
@@ -36,6 +37,8 @@ class MainWindow(FluentWindow):
         overlays: OverlayManager,
         game_monitor: GameWindowMonitor,
         services: ServiceRegistry | None = None,
+        *,
+        cpu_scheduling: CpuSchedulingState | None = None,
     ) -> None:
         super().__init__()
         self._config = config
@@ -56,7 +59,9 @@ class MainWindow(FluentWindow):
         self._init_plugin_pages(plugins)
 
         self.faqPage = LazyPage("faqPage", lambda parent: FaqPage(parent, self._services), self)
-        self.settingsPage = SettingsPage(config, plugins, self, defer_content=True)
+        self.settingsPage = SettingsPage(
+            config, plugins, self, defer_content=True, cpu_scheduling=cpu_scheduling
+        )
         self.aboutPage = AboutPage(config, self, store=plugins.config_store)
         self.addSubInterface(self.faqPage, FluentIcon.HELP, tr("nav.faq"), NavigationItemPosition.BOTTOM)
         self.addSubInterface(

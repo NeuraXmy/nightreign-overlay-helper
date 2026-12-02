@@ -115,6 +115,14 @@ settings:
     content: 开启后会保存近期检测图片和识别数据，用于问题反馈
   advanced:
     title: 高级
+  cpu_scheduling:
+    title: CPU 核心分配
+    default: 系统默认
+    efficiency_cores: 仅使用效率核心
+    status:
+      default: 重启后生效，仅影响助手主进程。
+      efficiency_cores: 本次启动已为助手选择效率核心。
+      fallback: 无法应用效率核心，已保留原有调度。
   log_level:
     title: 日志级别
   data_dir:
@@ -152,7 +160,7 @@ settings:
     close: 关闭
   restart:
     title: 需要重启
-    content: 重启后语言设置才会生效。
+    content: 重启后设置才会生效。
     button: 立即重启
 
 about:

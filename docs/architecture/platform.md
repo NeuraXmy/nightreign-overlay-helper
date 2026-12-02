@@ -20,6 +20,7 @@
 | 前台窗口标题 | `GetForegroundWindow + GetWindowTextW` | 不支持，视为始终前台 |
 | 重申置顶 | `SetWindowPos(HWND_TOPMOST)` | 无操作 |
 | 非激活点击 | 依赖 Qt flags | Cocoa `NSWindowStyleMaskNonactivatingPanel` |
+| CPU 核心分配 | 进程默认 CPU Sets（按需开启） | 不显示、不应用 |
 | 管理员权限 | `IsUserAnAdmin` | 不适用 |
 | 屏幕录制权限 | 无限制 | `CGPreflightScreenCaptureAccess` / `CGRequestScreenCaptureAccess` |
 | `capture` 截图 | MaaWin32Screencap（默认）或 mss | mss 兼容模式（需要桌面录屏权限） |
@@ -38,6 +39,9 @@ def create_backend() -> PlatformBackend:
 
 - 使用 `ctypes.WinDLL("user32")` 和 `ctypes.WinDLL("shell32")`。
 - 去除 pywin32 依赖。
+- `configure_cpu_scheduling()`：系统默认档不查询或修改 CPU 调度。选择「仅使用效率核心」时，按需加载 [`windows_cpu_sets.py`](../../src/nightreign_overlay/platforms/windows_cpu_sets.py) 中的 Windows API，通过 `GetSystemCpuSetInformation` 读取拓扑，在有多种 `EfficiencyClass` 时选择最低等级的可用逻辑处理器。候选集合遵守进程原有的硬亲和性，并排除专供其他进程或实时任务的集合。
+- 成功时只用 `SetProcessDefaultCpuSets` 设置助手主进程的默认 CPU 集合，不修改游戏、联机辅助程序或进程的硬亲和性。Windows 的 CPU Sets 规则仍适用：显式的线程级 CPU 集合或硬亲和性优先，操作系统继续管理核心停放。
+- API 缺失或失败、未报告不同等级、多处理器组无法用单个掩码核对、没有可用效率核心、已有外部进程 CPU 集合时保持原状，写入日志，并在设置卡片上提示回退。
 - `ensure_topmost(window_id)`：每 1 秒由 `OverlayManager` 调用，防止全屏游戏抢占。
 
 ## GenericBackend

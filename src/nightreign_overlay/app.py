@@ -70,10 +70,17 @@ class Application(QObject):
         if not args.debug:
             set_log_level(self.config.log_level.value)
 
+        self.backend = create_backend()
+        efficiency_only = self.config.cpu_scheduling.value == "efficiency_cores"
+        cpu_scheduling = (
+            self.backend.configure_cpu_scheduling(efficiency_only)
+            if self.backend.supports_cpu_scheduling
+            else None
+        )
+
         self._init_translations()
         apply_theme(self.config)
 
-        self.backend = create_backend()
         self.events = EventBus(self)
         self.services = ServiceRegistry(self)
         self.game_monitor = GameWindowMonitor(self.backend, self.events, parent=self)
@@ -90,7 +97,14 @@ class Application(QObject):
         self.plugins.discover()
         self.plugins.load_all()
 
-        self.window = MainWindow(self.config, self.plugins, self.overlays, self.game_monitor, self.services)
+        self.window = MainWindow(
+            self.config,
+            self.plugins,
+            self.overlays,
+            self.game_monitor,
+            self.services,
+            cpu_scheduling=cpu_scheduling,
+        )
         self._recovery_stop_notifications = set()
         self._recovery_stop_seen = set()
         self.events.subscribe(RecoveryStopped, self._on_recovery_stopped)

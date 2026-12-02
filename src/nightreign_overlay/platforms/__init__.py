@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from nightreign_overlay.platforms.base import PlatformBackend
+from nightreign_overlay.platforms.base import CpuSchedulingState, PlatformBackend
 
 
 def create_backend() -> PlatformBackend:
@@ -18,4 +18,4 @@ def create_backend() -> PlatformBackend:
     return GenericBackend("macos" if sys.platform == "darwin" else sys.platform)
 
 
-__all__ = ["PlatformBackend", "create_backend"]
+__all__ = ["CpuSchedulingState", "PlatformBackend", "create_backend"]

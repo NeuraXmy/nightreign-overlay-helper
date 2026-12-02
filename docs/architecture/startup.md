@@ -33,8 +33,9 @@ __main__.main()
        └─ Application(qt_app, instance, args)
             ├─ ConfigStore(settings_file())
             ├─ AppConfig 绑定
-            ├─ 翻译初始化 + 主题应用
             ├─ create_backend() → PlatformBackend
+            ├─ 应用 Windows CPU 核心分配（仅选用效率核心时修改当前进程）
+            ├─ 翻译初始化 + 主题应用
             ├─ EventBus / ServiceRegistry
             ├─ GameWindowMonitor(backend, events)
             ├─ OverlayManager(backend, config, game_monitor)
@@ -47,6 +48,8 @@ __main__.main()
             └─ TrayIcon(window)
                  └─ 连接信号
 ```
+
+「设置 → 高级 → CPU 核心分配」在 Windows 上可用，默认为「系统默认」。更改后须重启；助手在加载插件前应用该设置。切回「系统默认」后，新进程不会应用上一进程的 CPU 集合，也不会重置外部工具的调度规则。失败时仍正常启动，设置页显示本次启动结果。详见[平台抽象](platform.md#windowsbackend)。
 
 ## Application.start()
 

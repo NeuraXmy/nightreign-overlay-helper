@@ -18,6 +18,7 @@ APP_CONFIG_NAMESPACE = "app"
 THEMES = ("dark", "light", "auto")
 #: ``auto`` prefers the legacy frameless transparent overlay; users may explicitly select ``window``.
 OVERLAY_MODES = ("auto", "overlay", "window")
+CPU_SCHEDULING_MODES = ("default", "efficiency_cores")
 
 
 class AppConfig(ConfigGroup):
@@ -30,6 +31,7 @@ class AppConfig(ConfigGroup):
     # Retained for existing config files; closing hides the window and explicit quit exits the app.
     close_to_tray = BoolOption(True)
     start_minimized = BoolOption(False)
+    cpu_scheduling = ChoiceOption("default", CPU_SCHEDULING_MODES)
     master_volume = RangeOption(100, 0, 100)
     auto_check_updates = BoolOption(True)
     skipped_update_version = Option("", validator=lambda value: isinstance(value, str))

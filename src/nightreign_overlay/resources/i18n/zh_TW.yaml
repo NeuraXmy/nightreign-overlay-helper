@@ -110,6 +110,14 @@ settings:
     content: 儲存近期辨識圖片與資料，供問題回報使用
   advanced:
     title: 進階
+  cpu_scheduling:
+    title: CPU 核心分配
+    default: 系統預設
+    efficiency_cores: 僅使用效率核心
+    status:
+      default: 重新啟動後生效，只影響助手主程序。
+      efficiency_cores: 本次啟動已為助手選擇效率核心。
+      fallback: 無法套用效率核心，已保留原有排程。
   log_level:
     title: 日誌層級
   data_dir:
@@ -151,7 +159,7 @@ settings:
     close: 關閉
   restart:
     title: 需要重新啟動
-    content: 重新啟動後套用語言設定
+    content: 重新啟動後套用設定
     button: 立即重新啟動
 about:
   project:
