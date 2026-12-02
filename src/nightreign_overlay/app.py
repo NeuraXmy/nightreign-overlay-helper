@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import sys
+from argparse import Namespace
 from collections.abc import Sequence
 
 import cv2
@@ -16,12 +16,11 @@ from qfluentwidgets import FluentTranslator, InfoBar, InfoBarPosition
 from nightreign_overlay.core import i18n
 from nightreign_overlay.core.app_config import APP_CONFIG_NAMESPACE, AppConfig
 from nightreign_overlay.core.config import ConfigStore
-from nightreign_overlay.core.crash_diagnostics import record_fatal_tracebacks
 from nightreign_overlay.core.debug import DebugImageApi, DebugImageService
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import ForegroundPolicy, GameWindowMonitor
-from nightreign_overlay.core.log import get_logger, set_log_level, setup_logging
-from nightreign_overlay.core.paths import DATA_DIR_ENV, log_dir, resource_path, settings_file
+from nightreign_overlay.core.log import get_logger, set_log_level
+from nightreign_overlay.core.paths import resource_path, settings_file
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.core.single_instance import SingleInstance
 from nightreign_overlay.meta import APP_AUTHOR, APP_ID, APP_NAME, APP_VERSION
@@ -40,16 +39,6 @@ log = get_logger(__name__)
 _OPENCV_THREAD_LIMIT = 8
 
 
-def parse_args(argv: Sequence[str]) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog=APP_ID, description=APP_NAME)
-    parser.add_argument("--minimized", action="store_true", help="start hidden in the system tray")
-    parser.add_argument("--data-dir", help=f"directory for settings and logs (also via ${DATA_DIR_ENV})")
-    parser.add_argument("--debug", action="store_true", help="force DEBUG logging")
-    # Qt consumes its own options (e.g. -platform); ignore anything we do not know.
-    args, _unknown = parser.parse_known_args(argv)
-    return args
-
-
 def resolve_language(setting: str) -> str:
     return i18n.match_language(QLocale.system().name()) if setting == "auto" else setting
 
@@ -57,7 +46,7 @@ def resolve_language(setting: str) -> str:
 class Application(QObject):
     """Owns every long-lived object of a running instance."""
 
-    def __init__(self, qt_app: QApplication, instance: SingleInstance, args: argparse.Namespace) -> None:
+    def __init__(self, qt_app: QApplication, instance: SingleInstance, args: Namespace) -> None:
         super().__init__()
         self._qt_app = qt_app
         self._instance = instance
@@ -269,17 +258,7 @@ def _configure_opencv_threads() -> None:
     )
 
 
-def run(argv: Sequence[str]) -> int:
-    args = parse_args(argv[1:])
-    if args.data_dir:
-        os.environ[DATA_DIR_ENV] = os.path.abspath(args.data_dir)
-    directory = log_dir()
-    setup_logging(directory, "DEBUG" if args.debug else "INFO")
-    with record_fatal_tracebacks(directory.parent / "crashes"):
-        return _run_qt(argv, args)
-
-
-def _run_qt(argv: Sequence[str], args: argparse.Namespace) -> int:
+def run(argv: Sequence[str], args: Namespace) -> int:
     configure_taskbar_identity()
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     qt_app = QApplication(list(argv))

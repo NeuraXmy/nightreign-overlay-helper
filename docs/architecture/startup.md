@@ -10,7 +10,7 @@ Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线�
 
 | 文件 | 职责 |
 |------|------|
-| [`src/nightreign_overlay/__main__.py`](../../src/nightreign_overlay/__main__.py) | Windows 管理员权限检查、在 Qt/NumPy 导入前配置 OpenBLAS 默认并行度、屏蔽 qfluentwidgets 启动横幅，调用 `app.run()` |
+| [`src/nightreign_overlay/__main__.py`](../../src/nightreign_overlay/__main__.py) | Windows 管理员权限检查、在 Qt/NumPy 导入前配置 OpenBLAS 默认并行度并记录启动标记、屏蔽 qfluentwidgets 启动横幅，调用 `app.run()` |
 | [`src/nightreign_overlay/platforms/elevation.py`](../../src/nightreign_overlay/platforms/elevation.py) | 使用 Windows UAC 请求管理员权限，处理取消与启动失败 |
 | [`src/nightreign_overlay/platforms/shell.py`](../../src/nightreign_overlay/platforms/shell.py) | 在 Qt 创建窗口前设置稳定的 Windows 任务栏 AppUserModelID |
 | [`src/nightreign_overlay/app.py`](../../src/nightreign_overlay/app.py) | `Application` 类：构造所有长生命周期对象、连接信号、启动、退出、重启 |
@@ -22,9 +22,10 @@ Windows 启动时默认让 NumPy 的 OpenBLAS 使用 1 个线程，以减少线�
 ```
 __main__.main()
   ├─ ensure_administrator()    # Windows 未提权时请求 UAC，交接成功或失败后退出原进程
-  └─ app.run(argv)
-       ├─ parse_args(argv) → --minimized, --data-dir, --debug
-       ├─ setup_logging(log_dir(), level)
+  ├─ parse_args(argv) → --minimized, --data-dir, --debug
+  ├─ setup_logging(log_dir(), level) → 记录带版本和 PID 的 `=== Launching ... ===`
+  ├─ 开启崩溃记录，导入 Qt UI 与应用模块
+  └─ app.run(argv, args)
        ├─ configure_taskbar_identity()  # Windows AppUserModelID，早于任何 Qt 窗口
        ├─ QApplication 创建
        ├─ SingleInstance(APP_ID).acquire()
@@ -48,6 +49,8 @@ __main__.main()
             └─ TrayIcon(window)
                  └─ 连接信号
 ```
+
+日志中的 `=== Launching ... ===` 标记本次进程开始启动，而不是启动完成。它在提权交接后、导入 Qt UI 和检查单实例前记录；重复打开程序时，可用 PID 区分启动尝试，再看后续是否正常启动或只唤醒了已有实例。
 
 「设置 → 高级 → CPU 核心分配」在 Windows 上可用，默认为「系统默认」。更改后须重启；助手在加载插件前应用该设置。切回「系统默认」后，新进程不会应用上一进程的 CPU 集合，也不会重置外部工具的调度规则。失败时仍正常启动，设置页显示本次启动结果。详见[平台抽象](platform.md#windowsbackend)。
 
@@ -122,7 +125,7 @@ restart()
 
 | 场景 | 应修改位置 |
 |------|-----------|
-| 新增命令行参数 | `app.parse_args()` |
+| 新增命令行参数 | `__main__.parse_args()` |
 | 新增核心级服务 | `Application.__init__` + `start()`/`_shutdown()` |
 | 修改退出顺序 | `Application._shutdown()` |
 | 修改主窗口关闭行为 | `MainWindow.closeEvent()`（见 [UI 层](ui.md)） |

@@ -39,9 +39,9 @@ def test_shell_failure_does_not_prevent_launch(monkeypatch, caplog):
 
 def test_bootstrap_sets_shell_identity_before_constructing_qapplication(monkeypatch):
     from nightreign_overlay import app
+    from nightreign_overlay.__main__ import parse_args
 
     calls = []
-    monkeypatch.setattr(app, "setup_logging", Mock())
     monkeypatch.setattr(app, "configure_taskbar_identity", lambda: calls.append("shell"))
 
     class StopBeforeQtError(Exception):
@@ -53,7 +53,7 @@ def test_bootstrap_sets_shell_identity_before_constructing_qapplication(monkeypa
 
     monkeypatch.setattr(app, "QApplication", create_qt)
     with pytest.raises(StopBeforeQtError):
-        app.run(["helper.exe"])
+        app.run(["helper.exe"], parse_args([]))
     assert calls == ["shell", "qt"]
 
 

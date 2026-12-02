@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -106,6 +107,8 @@ def test_entrypoint_defaults_openblas_only_on_windows_and_preserves_overrides(
 
     monkeypatch.setattr(elevation, "ensure_administrator", lambda: None)
     monkeypatch.setattr(entrypoint.sys, "platform", platform)
+    monkeypatch.setattr(entrypoint, "setup_logging", Mock())
+    monkeypatch.setattr(entrypoint, "record_fatal_tracebacks", lambda _path: contextlib.nullcontext())
     for key in (
         "OPENBLAS_NUM_THREADS",
         "OPENBLAS_DEFAULT_NUM_THREADS",
@@ -118,7 +121,7 @@ def test_entrypoint_defaults_openblas_only_on_windows_and_preserves_overrides(
         monkeypatch.setenv(key, value)
     monkeypatch.setitem(sys.modules, "qfluentwidgets", SimpleNamespace())
 
-    def run(_):
+    def run(_argv, _args):
         assert os.environ.get("OPENBLAS_NUM_THREADS") == expected
         return 0
 

@@ -6,6 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from nightreign_overlay import app
+from nightreign_overlay.__main__ import parse_args
 
 
 @pytest.mark.parametrize("initial", [1, 4, 8, 9, 24])
@@ -42,5 +43,5 @@ def test_primary_instance_caps_opencv_before_constructing_plugins(monkeypatch):
         return SimpleNamespace(start=lambda: calls.append("start"))
 
     monkeypatch.setattr(app, "Application", construct)
-    assert app._run_qt(["helper.exe"], app.parse_args([])) == 0
+    assert app.run(["helper.exe"], parse_args([])) == 0
     assert calls == ["cap", "construct", "start"]
