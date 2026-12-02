@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QEvent, pyqtSignal
-from PyQt6.QtGui import QCloseEvent, QGuiApplication, QHideEvent, QShowEvent
+from PyQt6.QtCore import QByteArray, QEvent, QRect, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QCloseEvent, QGuiApplication, QHideEvent, QMoveEvent, QResizeEvent, QShowEvent
 from qfluentwidgets import FluentIcon, FluentWindow, NavigationItemPosition
 
 from nightreign_overlay.core.app_config import AppConfig
@@ -40,6 +40,8 @@ class MainWindow(FluentWindow):
         *,
         cpu_scheduling: CpuSchedulingState | None = None,
     ) -> None:
+        self._geometry_tracking = False
+        self._pending_geometry_restore = False
         super().__init__()
         self._config = config
         self._quitting = False
@@ -50,8 +52,6 @@ class MainWindow(FluentWindow):
         self.setWindowIcon(app_icon())
         # A normal window: not kept on top. Detection gating ignores the main window's presence.
         self.setMinimumWidth(MINIMUM_WIDTH)
-        self.resize(*DEFAULT_SIZE)
-        self._center_on_screen()
 
         self.homePage = HomePage(config, plugins, overlays, game_monitor, self, self._services)
         self.homePage.pluginRequested.connect(self.show_plugin)
@@ -68,6 +68,8 @@ class MainWindow(FluentWindow):
             self.settingsPage, FluentIcon.SETTING, tr("nav.settings"), NavigationItemPosition.BOTTOM
         )
         self.addSubInterface(self.aboutPage, FluentIcon.INFO, tr("nav.about"), NavigationItemPosition.BOTTOM)
+        self._set_default_geometry()
+        self._pending_geometry_restore = True
 
     def _init_plugin_pages(self, plugins: PluginManager) -> None:
         records = plugins.records()
@@ -99,7 +101,7 @@ class MainWindow(FluentWindow):
 
     def bring_to_front(self) -> None:
         if self.isMinimized():
-            self.showNormal()
+            self.setWindowState(self.windowState() & ~Qt.WindowState.WindowMinimized)
         self.show()
         self.raise_()
         self.activateWindow()
@@ -116,9 +118,28 @@ class MainWindow(FluentWindow):
         else:
             self.bring_to_front()
 
+    def setVisible(self, visible: bool) -> None:
+        super().setVisible(visible)
+        if visible and self._pending_geometry_restore:
+            self._pending_geometry_restore = False
+            # The native Fluent window already exists while hidden. Windows can deliver its
+            # initial 500x500 bounds before the first show, overwriting QWidget's pending geometry.
+            self._restore_window_geometry()
+            self._geometry_tracking = True
+            self._save_window_geometry()
+
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
+        self._save_window_geometry()
         self.presenceChanged.emit(self.is_present)
+
+    def moveEvent(self, event: QMoveEvent) -> None:
+        super().moveEvent(event)
+        self._save_window_geometry()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._save_window_geometry()
 
     def hideEvent(self, event: QHideEvent) -> None:
         super().hideEvent(event)
@@ -127,6 +148,7 @@ class MainWindow(FluentWindow):
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
+            self._save_window_geometry()
             self.presenceChanged.emit(self.is_present)
 
     @property
@@ -142,9 +164,25 @@ class MainWindow(FluentWindow):
         self.hide()
         self.hiddenToTray.emit()
 
-    def _center_on_screen(self) -> None:
+    def _save_window_geometry(self) -> None:
+        # A tray-only startup or native minimized bounds must not replace the last usable geometry.
+        if not self._geometry_tracking or not self.is_present:
+            return
+        self._config.main_window_geometry.set(bytes(self.saveGeometry().toHex()).decode("ascii"))
+
+    def _restore_window_geometry(self) -> None:
+        geometry = self._config.main_window_geometry.value
+        if geometry and self.restoreGeometry(QByteArray.fromHex(geometry.encode("ascii"))):
+            return
+        self._set_default_geometry()
+
+    def _set_default_geometry(self) -> None:
+        size = QSize(*DEFAULT_SIZE)
         screen = QGuiApplication.primaryScreen()
         if screen is None:
+            self.resize(size)
             return
         area = screen.availableGeometry()
-        self.move(area.center().x() - self.width() // 2, area.center().y() - self.height() // 2)
+        bounds = QRect(area.topLeft(), size.boundedTo(area.size()))
+        bounds.moveCenter(area.center())
+        self.setGeometry(bounds)

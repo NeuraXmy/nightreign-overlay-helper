@@ -208,6 +208,24 @@ def test_overlay_rows_missing_metrics_and_colour_boundaries(plugin):
     assert window.status_label.toolTip() == "模拟初始化失败"
 
 
+def test_overlay_applies_only_the_final_content_size_when_scale_changes(plugin, monkeypatch):
+    plugin.config.show_playtime.set(True)
+    window = _window(plugin)
+    resizes = []
+    set_size = window.setFixedSize
+
+    def record(width, height):
+        resizes.append((width, height))
+        set_size(width, height)
+
+    monkeypatch.setattr(window, "setFixedSize", record)
+    for scale in (105, 117, 95):
+        plugin.overlay_config.scale.set(scale)
+        assert resizes == [(int(350 * window.scale_factor), window.height())]
+        assert window.height() == window.panel_layout.totalHeightForWidth(window.width())
+        resizes.clear()
+
+
 @pytest.mark.parametrize(
     ("etw_state", "expected_key"),
     [("admin_required", "status.etw.admin_required"), ("error", "status.etw.error")],

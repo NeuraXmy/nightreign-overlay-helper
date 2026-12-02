@@ -239,9 +239,6 @@ class OverlayWindow(QWidget):
     def set_base_size(self, size: QSize) -> None:
         self._base_size = QSize(size)
         self._apply_size()
-        if self.config.position.value is None or self.config.position.value[0] is None:
-            # Dynamic overlays start small and grow as plugins contribute content.
-            self._on_position_changed(self.config.position.value)
 
     def show_overlay(self) -> None:
         self._requested = True
@@ -422,38 +419,37 @@ class OverlayWindow(QWidget):
 
     def _apply_size(self) -> None:
         scale = self.scale_factor
-        self._resize_preserving_anchor(
+        self._resize_to_content(
             round(self._base_size.width() * scale), round(self._base_size.height() * scale)
         )
-        self.updateGeometry()
-        self.update()
 
     def _anchor_offset(self, width: int) -> int:
         return width if self.position_anchor == "right" else width // 2
 
-    def _resize_preserving_anchor(self, width: int, height: int) -> None:
+    def _resize_to_content(self, width: int, height: int) -> None:
+        """Apply a final logical size while keeping the configured horizontal anchor."""
         old_width = self.width()
         old_x = self.x()
         self.setFixedSize(width, height)
-        value = self.config.position.value
-        if not self._position_ready or value is None or value[0] is None or old_width == width:
-            return
-        new_x = old_x + self._anchor_offset(old_width) - self._anchor_offset(width)
-        # Restoration may have adjusted the live position for a temporary startup width without
-        # changing the saved coordinates. Returning to the saved width can therefore leave the
-        # config value unchanged (and emit no signal); always move the window explicitly.
-        self._move_to(QPoint(new_x, self.y()))
-        self.config.position_width.set(width)
-        self.config.position.set([new_x, value[1]])
+        if self._position_ready:
+            value = self.config.position.value
+            if value is None or value[0] is None:
+                self._on_position_changed(value)
+            elif old_width != width:
+                new_x = old_x + self._anchor_offset(old_width) - self._anchor_offset(width)
+                # The persisted coordinates may already match when restoring the saved width.
+                # Move explicitly instead of relying on a valueChanged signal.
+                self._move_to(QPoint(new_x, self.y()))
+                self.config.position_width.set(width)
+                self.config.position.set([new_x, value[1]])
+        self.updateGeometry()
+        self.update()
 
     def _apply_opacity(self, opacity: int) -> None:
         self.setWindowOpacity(opacity / 100)
 
     def _on_scale_changed(self, _scale: int) -> None:
         self._apply_size()
-        if self.config.position.value is None or self.config.position.value[0] is None:
-            # The default position depends on the width, so keep the overlay centred.
-            self._on_position_changed(self.config.position.value)
         self.on_scale_changed(self.scale_factor)
 
     def _on_input_mode_changed(self, _mode: str) -> None:

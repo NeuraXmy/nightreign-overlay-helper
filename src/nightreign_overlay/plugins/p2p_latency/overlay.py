@@ -67,7 +67,7 @@ class P2POverlay(OverlayWindow):
         metrics_config.good_ping.valueChanged.connect(self._refresh_rows)
         metrics_config.warning_ping.valueChanged.connect(self._refresh_rows)
         metrics_config.show_playtime.valueChanged.connect(self._refresh_rows)
-        self.on_scale_changed(self.scale_factor)
+        self._on_scale_changed(config.scale.value)
         self.show_overlay()
 
     def should_be_visible(self) -> bool:
@@ -104,7 +104,9 @@ class P2POverlay(OverlayWindow):
         ):
             open_steam_profile(steam_id)
 
-    def on_scale_changed(self, scale: float) -> None:
+    def _on_scale_changed(self, _value: int) -> None:
+        # Restyle before measuring; do not resize with the previous layout at the new scale.
+        scale = self.scale_factor
         self.peer_grid.setHorizontalSpacing(max(1, int(12 * scale)))
         self.status_label.setStyleSheet(f"color: white; font-size: {int(13 * scale)}px; font-weight: bold;")
         self.panel_layout.setContentsMargins(
@@ -132,20 +134,11 @@ class P2POverlay(OverlayWindow):
         else:
             height = self.panel_layout.sizeHint().height()
         height += margins.top() + margins.bottom()
-        self.set_base_size(QSize(base_width, max(1, round(height / self.scale_factor))))
-        # The legacy widget height comes from its layout, not a rounded base-size scale.
-        self.setFixedHeight(max(1, height))
+        # Apply only the measured size. Scaling this height back to base units and down again
+        # briefly requests conflicting fixed sizes, especially with fractional Windows DPI.
+        self._resize_to_content(width, max(1, height))
         self.layout().activate()
         self.panel_layout.activate()
-
-    def _apply_size(self) -> None:
-        # Truncate width * scale, matching the legacy scaling convention.
-        self._resize_preserving_anchor(
-            int(self.base_size.width() * self.scale_factor),
-            max(1, int(self.base_size.height() * self.scale_factor)),
-        )
-        self.updateGeometry()
-        self.update()
 
     def _default_position(self) -> QPoint:
         screen = QGuiApplication.primaryScreen()
@@ -226,7 +219,7 @@ class P2POverlay(OverlayWindow):
             else:
                 playtime_label.hide()
             # Newly reparented widgets stay hidden until Qt processes its queued
-            # show event. Include them before measuring this fixed-size overlay.
+            # show event. Include them before measuring the overlay.
             for label in (name_label, ping_label, quality_label):
                 label.ensurePolished()
                 label.show()

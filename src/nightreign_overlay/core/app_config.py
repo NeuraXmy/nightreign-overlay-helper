@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from nightreign_overlay.core.config import (
     BoolOption,
     ChoiceOption,
@@ -37,5 +39,12 @@ class AppConfig(ConfigGroup):
     skipped_update_version = Option("", validator=lambda value: isinstance(value, str))
     debug_images_enabled = BoolOption(True)
     log_level = ChoiceOption("INFO", LOG_LEVELS)
+    #: Internal: QWidget.saveGeometry() encoded as hex, including the restored normal bounds.
+    main_window_geometry = Option(
+        "",
+        validator=lambda value: (
+            isinstance(value, str) and bool(re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,512}", value))
+        ),
+    )
     #: Internal: the "still running in the tray" hint is shown only once.
     tray_hint_shown = BoolOption(False)

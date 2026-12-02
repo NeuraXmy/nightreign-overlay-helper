@@ -244,9 +244,9 @@ class SettingsPage(ScrollPage):
         )
 
     def _reset_settings(self) -> None:
-        for item in self._config.items().values():
-            # Internal bookkeeping, not a setting shown on this page.
-            if item is not self._config.tray_hint_shown:
+        for name, item in self._config.items().items():
+            # Internal bookkeeping, not settings shown on this page.
+            if name not in {"main_window_geometry", "tray_hint_shown"}:
                 item.reset()
         for plugin in self._plugins:
             try:

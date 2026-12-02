@@ -182,6 +182,7 @@ def test_general_settings_reset_keeps_internal_state_and_resets_embedded_plugins
     config.master_volume.set(25)
     config.close_to_tray.set(False)
     config.tray_hint_shown.set(True)
+    config.main_window_geometry.set("00abcd")
     plugin.config.enabled.set(False)
 
     _confirm(monkeypatch, True)
@@ -189,6 +190,7 @@ def test_general_settings_reset_keeps_internal_state_and_resets_embedded_plugins
     assert (config.theme.value, config.close_to_tray.value) == ("dark", True)
     assert config.master_volume.value == 100
     assert config.tray_hint_shown.value is True
+    assert config.main_window_geometry.value == "00abcd"
     assert plugin.config.enabled.value is True
 
 
