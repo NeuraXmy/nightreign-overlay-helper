@@ -265,6 +265,16 @@ updates:
   checking: Checking…
   history_limited: Only recent releases are available from this source; use the GitHub / Gitee / CNB links for the full history.
 
+diagnostics:
+  title: 'Diagnostic alerts'
+  just_now: 'Just now'
+  minutes_ago: '{count} min ago'
+  hours_ago: '{count} hr ago'
+  days_ago: '{count} d ago'
+  playtime_title: 'Teammate playtime'
+  playtime_failed: 'Could not fetch teammate playtime from Steam Community. See the app log for details.'
+  profile_timeout: 'The Steam profile took too long to load. Try again later.'
+
 recovery_stopped:
   title: Communication recovery stopped
   content: Unable to restore communication. Please check and unblock the player manually.

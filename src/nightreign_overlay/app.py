@@ -11,7 +11,7 @@ import cv2
 from PyQt6.QtCore import QLocale, QObject, QProcess, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
-from qfluentwidgets import FluentTranslator, InfoBar, InfoBarPosition
+from qfluentwidgets import FluentTranslator, InfoBar
 
 from nightreign_overlay.core import i18n
 from nightreign_overlay.core.app_config import APP_CONFIG_NAMESPACE, AppConfig
@@ -20,6 +20,7 @@ from nightreign_overlay.core.debug import DebugImageApi, DebugImageService
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import ForegroundPolicy, GameWindowMonitor
 from nightreign_overlay.core.log import get_logger, set_log_level
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.paths import resource_path, settings_file
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.core.single_instance import SingleInstance
@@ -29,6 +30,7 @@ from nightreign_overlay.platforms.shell import configure_taskbar_identity
 from nightreign_overlay.plugin import PluginManager
 from nightreign_overlay.plugins.capture.api import CaptureSetupApi
 from nightreign_overlay.plugins.steam_recovery.api import RecoveryStopped
+from nightreign_overlay.ui.components.notifications import DiagnosticNotices
 from nightreign_overlay.ui.components.updates import UpdateController
 from nightreign_overlay.ui.main_window import MainWindow
 from nightreign_overlay.ui.overlay import OverlayManager
@@ -94,7 +96,8 @@ class Application(QObject):
             self.services,
             cpu_scheduling=cpu_scheduling,
         )
-        self._recovery_stop_notifications = set()
+        self.notices = DiagnosticNotices(self.window)
+        self.events.subscribe(DiagnosticNotice, self.notices.add)
         self._recovery_stop_seen = set()
         self.events.subscribe(RecoveryStopped, self._on_recovery_stopped)
         self.updates = UpdateController(self.window, self, config=self.config)
@@ -127,7 +130,7 @@ class Application(QObject):
         foreground = self.overlays.foreground
         self.window.presenceChanged.connect(lambda present: foreground.set_ui_active("main_window", present))
         self.window.presenceChanged.connect(self._schedule_capture_setup)
-        self.window.presenceChanged.connect(self._show_recovery_stopped)
+        self.window.presenceChanged.connect(self.notices.show_pending)
         if self.tray is not None:
             self.tray.showRequested.connect(self.window.bring_to_front)
             self.tray.toggleRequested.connect(self.window.toggle_visibility)
@@ -141,19 +144,10 @@ class Application(QObject):
         if key in self._recovery_stop_seen:
             return
         self._recovery_stop_seen.add(key)
-        self._recovery_stop_notifications.add(event.transaction)
-        self._show_recovery_stopped(self.window.is_present)
-
-    def _show_recovery_stopped(self, present: bool) -> None:
-        if not present or not self._recovery_stop_notifications or self._shut_down:
-            return
-        self._recovery_stop_notifications.clear()
-        InfoBar.error(
-            title=i18n.tr("recovery_stopped.title"),
-            content=i18n.tr("recovery_stopped.content"),
-            position=InfoBarPosition.TOP_RIGHT,
-            duration=-1,
-            parent=self.window,
+        self.notices.add(
+            DiagnosticNotice(
+                i18n.tr("recovery_stopped.title"), i18n.tr("recovery_stopped.content"), persistent=True
+            )
         )
 
     def _schedule_capture_setup(self, present: bool) -> None:
@@ -217,6 +211,7 @@ class Application(QObject):
         if self._shut_down:
             return
         self._shut_down = True
+        self.notices.stop()
         self.updates.shutdown()
         self.plugins.shutdown()
         self.debug_images.close()

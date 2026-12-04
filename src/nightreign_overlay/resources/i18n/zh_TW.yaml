@@ -263,6 +263,16 @@ updates:
   checking: 正在檢查…
   history_limited: 目前更新來源僅提供近期版本。完整歷史請透過 GitHub / Gitee / CNB 連結查看。
 
+diagnostics:
+  title: '診斷通知'
+  just_now: '剛剛'
+  minutes_ago: '{count} 分鐘前'
+  hours_ago: '{count} 小時前'
+  days_ago: '{count} 天前'
+  playtime_title: '隊友遊戲時長'
+  playtime_failed: '暫時無法連線至 Steam 社群取得隊友時長。詳情請見應用程式日誌。'
+  profile_timeout: 'Steam 個人檔案載入逾時，請稍後重試。'
+
 recovery_stopped:
   title: 通訊恢復已停止
   content: 無法正常恢復，請手動查看並解除封鎖

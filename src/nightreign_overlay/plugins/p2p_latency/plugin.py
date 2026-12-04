@@ -9,6 +9,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import BodyLabel, FluentIcon
 
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.steam import current_steam_account
 from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
@@ -104,6 +106,13 @@ class P2PLatencyPlugin(Plugin):
         playtime = PlaytimeService(self)
         service.peers_changed.connect(playtime.set_peers)
         playtime.resultsChanged.connect(window.set_playtimes)
+        playtime.requestFailed.connect(
+            lambda: self.ctx.publish(
+                DiagnosticNotice(
+                    core_tr("diagnostics.playtime_title"), core_tr("diagnostics.playtime_failed")
+                )
+            )
+        )
         self.config.show_playtime.valueChanged.connect(playtime.set_enabled)
         playtime.set_enabled(self.config.show_playtime.value)
         self.ctx.on_cleanup(playtime.deleteLater)

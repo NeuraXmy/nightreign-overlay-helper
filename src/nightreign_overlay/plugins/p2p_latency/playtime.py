@@ -32,6 +32,7 @@ class PlaytimeResult:
 
 class PlaytimeService(QObject):
     resultsChanged = pyqtSignal(object)
+    requestFailed = pyqtSignal()
 
     def __init__(self, parent: QObject | None = None, *, clock=time.monotonic) -> None:
         super().__init__(parent)
@@ -134,6 +135,8 @@ class PlaytimeService(QObject):
             result = PlaytimeResult("unavailable")
             ttl = 30 if transient and (not previous or previous[1].state == "available") else 300
             logger.info("Steam playtime unavailable: reason=%s retry_after=%ds", reason, ttl)
+            if ttl == 30:
+                self.requestFailed.emit()
         else:
             result = PlaytimeResult("available", minutes)
             ttl = 600

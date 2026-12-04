@@ -269,6 +269,16 @@ updates:
   checking: 正在检查…
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
+diagnostics:
+  title: '诊断通知'
+  just_now: '刚刚'
+  minutes_ago: '{count} 分钟前'
+  hours_ago: '{count} 小时前'
+  days_ago: '{count} 天前'
+  playtime_title: '队友游戏时长'
+  playtime_failed: '暂时无法连接 Steam 社区获取队友时长。详情见应用日志。'
+  profile_timeout: 'Steam 主页加载超时，请稍后重试。'
+
 recovery_stopped:
   title: 通信恢复已停止
   content: 无法正常恢复，请手动查看并解除屏蔽

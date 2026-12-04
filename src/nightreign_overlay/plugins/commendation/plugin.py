@@ -2,6 +2,8 @@ from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import BodyLabel, FluentIcon, LineEdit, PushButton, SettingCard
 
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.day_timer.api import DayStarted
 from nightreign_overlay.plugins.p2p_latency.api import P2PStateChanged, PeerSnapshot
@@ -76,6 +78,7 @@ class CommendationPlugin(Plugin):
         self._service = service
         service.rowsChanged.connect(window.set_rows)
         service.statusChanged.connect(self._set_status)
+        service.requestFailed.connect(self._notify_failure)
         window.commendClicked.connect(service.send, Qt.ConnectionType.QueuedConnection)
         window.dismissed.connect(service.dismiss)
         self.ctx.subscribe(PeerSnapshot, service.on_snapshot)
@@ -93,6 +96,14 @@ class CommendationPlugin(Plugin):
     def _set_status(self, state: str) -> None:
         self._status = state
         self.statusChanged.emit(self.ctx.tr("state." + state))
+
+    def _notify_failure(self, state: str, reason: str) -> None:
+        content = (
+            core_tr("diagnostics.profile_timeout")
+            if reason == "profile_load_timeout"
+            else self.ctx.tr("state." + state)
+        )
+        self.ctx.publish(DiagnosticNotice(self.ctx.tr("plugin.name"), content))
 
     def _show_recent(self) -> None:
         if self._service:

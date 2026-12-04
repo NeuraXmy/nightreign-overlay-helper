@@ -42,6 +42,7 @@ FAILURE_REASONS = {
 class CommendationService(QObject):
     rowsChanged = pyqtSignal(object)
     statusChanged = pyqtSignal(str)
+    requestFailed = pyqtSignal(str, str)
 
     def __init__(
         self,
@@ -164,6 +165,8 @@ class CommendationService(QObject):
             return
         helper = helper_path()
         if not helper.is_file():
+            logger.info("Steam commendation worker is missing")
+            self.requestFailed.emit("helper_missing", "")
             self.statusChanged.emit("helper_missing")
             return
         self.busy, self._busy_account = target, player.account
@@ -207,6 +210,8 @@ class CommendationService(QObject):
         if self.busy:
             logger.info("Steam commendation result: state=%s reason=%s", state, reason)
             self.feedback[self.busy] = state
+            if not self._stopped and state in {"error", "precondition", "rejected", "unknown"}:
+                self.requestFailed.emit(state, reason)
         self.busy = ""
         self.statusChanged.emit(state)
         self.tick()
@@ -221,6 +226,7 @@ class CommendationService(QObject):
             self.timeout.stop()
             self.feedback[self.busy] = "error"
             self.busy = ""
+            self.requestFailed.emit("helper_missing", "")
             self.statusChanged.emit("helper_missing")
             self.tick()
 
