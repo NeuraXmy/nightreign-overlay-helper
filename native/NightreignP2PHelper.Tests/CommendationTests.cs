@@ -28,7 +28,7 @@ internal static class CommendationTests
         ("Unknown or interrupted POST keeps durable reservation", () => {
             using var test = new Scenario();
             test.Page.BeforePost = () => throw new IOException("connection lost after POST");
-            Check(test.Send().State == "unknown");
+            Check(test.Send() is { State: "unknown", Reason: "submission_interrupted" });
             Check(test.Send().State == "cooldown" && test.Page.Posts == 1);
             Check(CommendationHistory.Read(test.Path, Account, Target)?.CooldownUntil == Start.AddDays(7));
         }),
@@ -42,8 +42,14 @@ internal static class CommendationTests
         }),
         ("Unavailable comments do not POST or reserve", () => {
             using var test = new Scenario();
-            test.Page.Ready = false;
-            Check(test.Send().State == "precondition");
+            test.Page.Inspection = "comments_unavailable";
+            Check(test.Send() is { State: "precondition", Reason: "comments_unavailable" });
+            Check(!File.Exists(test.Path) && test.Page.Posts == 0);
+        }),
+        ("Profile timeouts report the read failure without reserving a comment", () => {
+            using var test = new Scenario();
+            test.Page.Inspection = "profile_load_timeout";
+            Check(test.Send() is { State: "error", Reason: "profile_load_timeout" });
             Check(!File.Exists(test.Path) && test.Page.Posts == 0);
         }),
         ("Corrupt and mismatched history fail closed", () => {
@@ -79,11 +85,11 @@ internal static class CommendationTests
 
     private sealed class Page : ICommentPage
     {
-        internal bool Ready = true;
+        internal string Inspection = "ready";
         internal string Outcome = "sent";
         internal int Posts, Inspections;
         internal Action? BeforePost;
-        public bool Inspect() { Inspections++; return Ready; }
+        public string Inspect() { Inspections++; return Inspection; }
         public string Post(string comment) { Posts++; BeforePost?.Invoke(); return Outcome; }
         public void Dispose() { }
     }

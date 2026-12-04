@@ -11,7 +11,7 @@ internal static class CommendationWorker
     {
         nint library = 0;
         bool initialized = false;
-        CommendationResult result = new("error");
+        CommendationResult result = new("error", Reason: "worker_setup_failed");
         Process? game = null;
         try
         {
@@ -31,7 +31,7 @@ internal static class CommendationWorker
                 else candidate.Dispose();
             }
             // Never start a new Steam game presence after the actual game has closed.
-            if (game is null) return Reply(result);
+            if (game is null) return Reply(new("error", Reason: "game_not_running"));
             var path = SteamPathResolver.FindNightreignSteamApi(game);
             if (path is null || !File.Exists(path)) return Reply(result);
             Environment.SetEnvironmentVariable("SteamAppId", "2622380");
@@ -40,7 +40,7 @@ internal static class CommendationWorker
             NativeLibrary.SetDllImportResolver(typeof(SteamAPI).Assembly, (name, _, _) =>
                 name.StartsWith("steam_api64", StringComparison.OrdinalIgnoreCase) ? library : 0);
             initialized = SteamAPI.Init();
-            if (!initialized) return Reply(result);
+            if (!initialized) return Reply(new("error", Reason: "steam_init_failed"));
             var account = SteamUser.GetSteamID().ToString();
             void EnsureActive()
             {

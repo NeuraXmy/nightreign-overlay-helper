@@ -17,6 +17,10 @@ def profile_uri(steam_id: str) -> str | None:
     return f"steam://url/SteamIDPage/{steam_id}" if valid_steam_id(steam_id) else None
 
 
+def public_profile_url(steam_id: str) -> str | None:
+    return f"https://steamcommunity.com/profiles/{steam_id}/?l=english" if valid_steam_id(steam_id) else None
+
+
 def current_steam_account() -> str:
     """Read the Steam client's public ActiveUser number, not its login session."""
     try:

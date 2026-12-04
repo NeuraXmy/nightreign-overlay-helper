@@ -83,6 +83,7 @@ class Network(QObject):
 
 @pytest.fixture
 def service(qapp, monkeypatch):
+    monkeypatch.setattr("nightreign_overlay.plugins.p2p_latency.playtime.installed_browser", lambda: None)
     monkeypatch.setattr("nightreign_overlay.plugins.p2p_latency.playtime.QNetworkAccessManager", Network)
     now = [0.0]
     instance = PlaytimeService(clock=lambda: now[0])
@@ -158,10 +159,89 @@ def test_http_failure_and_response_limit_stay_unavailable(service):
     assert reply.aborted and service.results[TARGET].minutes is None
 
 
+def test_connection_reset_retries_early_once(service, caplog, monkeypatch):
+    service.set_peers([peer()])
+    service.set_enabled(True)
+    for now, interval in [(0, 30), (30, 300)]:
+        reply = service._network.replies[-1]
+        monkeypatch.setattr(reply, "error", lambda: QNetworkReply.NetworkError.RemoteHostClosedError)
+        with caplog.at_level("INFO"):
+            reply.complete(b"")
+        assert f"reason=RemoteHostClosedError retry_after={interval}s" in caplog.text
+        service.now[0] = now + interval - 1
+        service._query()
+        assert service._network.replies[-1] is reply
+        service.now[0] += 1
+        service._query()
+        assert service._network.replies[-1] is not reply
+    service._network.replies[-1].complete(profile())
+    assert service.results[TARGET].minutes == 750
+
+
 def test_invalid_steam_ids_never_become_urls(service):
     service.set_peers([peer("123"), peer("../../profiles/123")])
     service.set_enabled(True)
     assert not service._network.replies
+
+
+@pytest.mark.parametrize("action", ["success", "leave", "stop"])
+def test_browser_fallback_is_serial_and_ignores_cancelled_results(service, monkeypatch, action):
+    jobs = []
+
+    class Browser(QObject):
+        finished = pyqtSignal(bytes, str)
+
+        def start(self, executable, target):
+            self.target = target
+            self.cancelled = False
+            jobs.append(self)
+
+        def abort(self):
+            self.cancelled = True
+
+    monkeypatch.setattr("nightreign_overlay.plugins.p2p_latency.playtime.BrowserPage", Browser)
+    service._browser = "browser"
+    second = str(int(TARGET) + 1)
+    service.set_peers([peer(), peer(second)])
+    service.set_enabled(True)
+    for reply in service._network.replies:
+        monkeypatch.setattr(reply, "error", lambda: QNetworkReply.NetworkError.RemoteHostClosedError)
+        reply.complete(b"")
+    assert len(jobs) == 1 and jobs[0].target == TARGET
+    if action == "leave":
+        service.set_peers([peer(second)])
+    elif action == "stop":
+        service.stop()
+    assert jobs[0].cancelled == (action != "success")
+    jobs[0].finished.emit(profile("340"), "")
+    if action == "stop":
+        assert len(jobs) == 1 and not service.results
+        return
+    assert len(jobs) == 2 and jobs[1].target == second
+    jobs[1].finished.emit(profile("20"), "")
+    if action == "success":
+        assert service.results[TARGET].minutes == 20400
+    else:
+        assert TARGET not in service.results
+    assert service.results[second].minutes == 1200
+    service._query()
+    assert len(service._network.replies) == 2
+
+
+def test_browser_start_failure_cleans_profile(qapp, tmp_path):
+    from pathlib import Path
+
+    from PyQt6.QtTest import QSignalSpy
+
+    from nightreign_overlay.core.steam_public_browser import BrowserPage
+
+    job = BrowserPage(qapp)
+    profile_dir = Path(job.profile.path())
+    finished = QSignalSpy(job.finished)
+    job.start(str(tmp_path / "missing-browser"), TARGET)
+    assert finished or finished.wait(2000)
+    assert list(finished[0]) == [b"", "browser_start_failed"]
+    assert not profile_dir.exists()
 
 
 @pytest.mark.parametrize("body", [profile(), b""])

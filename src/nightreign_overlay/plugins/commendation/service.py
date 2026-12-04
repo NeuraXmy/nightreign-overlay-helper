@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -16,6 +17,26 @@ from nightreign_overlay.plugins.steam_recovery.api import recovery_directory
 from .config import CommendationConfig
 from .history import cooldown_state, history_directory
 from .session import ExpeditionRoster, Player
+
+logger = logging.getLogger(__name__)
+FAILURE_REASONS = {
+    "worker_setup_failed",
+    "game_not_running",
+    "steam_init_failed",
+    "history_unavailable",
+    "steam_browser_unavailable",
+    "inspection_interrupted",
+    "profile_load_timeout",
+    "web_account_unavailable",
+    "profile_blocked",
+    "comments_unavailable",
+    "reservation_failed",
+    "submission_interrupted",
+    "history_update_failed",
+    "steam_rejected",
+    "submission_precondition",
+    "submission_unconfirmed",
+}
 
 
 class CommendationService(QObject):
@@ -57,7 +78,7 @@ class CommendationService(QObject):
         self.process.errorOccurred.connect(self._error)
         self.timeout = QTimer(self)
         self.timeout.setSingleShot(True)
-        self.timeout.timeout.connect(self.process.kill)
+        self.timeout.timeout.connect(self._timed_out)
         self.timer = QTimer(self)
         self.timer.setInterval(500)
         self.timer.timeout.connect(self.tick)
@@ -173,21 +194,30 @@ class CommendationService(QObject):
         self.timeout.stop()
         self._read_response()
         state = "unknown"
+        reason = "invalid_worker_response"
         try:
             response = json.loads(self._response.decode("utf-8-sig"))
             candidate = response["state"]
             if candidate in {"sent", "rejected", "precondition", "unknown", "cooldown", "error"}:
                 state = candidate
+                detail = response.get("reason")
+                reason = detail if isinstance(detail, str) and detail in FAILURE_REASONS else "unspecified"
         except (ValueError, KeyError, TypeError):
             pass
         if self.busy:
+            logger.info("Steam commendation result: state=%s reason=%s", state, reason)
             self.feedback[self.busy] = state
         self.busy = ""
         self.statusChanged.emit(state)
         self.tick()
 
+    def _timed_out(self) -> None:
+        logger.info("Steam commendation worker timed out")
+        self.process.kill()
+
     def _error(self, error) -> None:
         if error == QProcess.ProcessError.FailedToStart:
+            logger.info("Steam commendation worker failed to start")
             self.timeout.stop()
             self.feedback[self.busy] = "error"
             self.busy = ""

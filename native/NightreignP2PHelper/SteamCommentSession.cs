@@ -15,7 +15,7 @@ internal sealed class SteamCommentSession : ICommentPage
     private HHTMLBrowser browser;
     private bool initialized;
     private string token = "";
-    private bool? inspected;
+    private string inspection = "profile_load_timeout";
     private string? outcome;
     private long nextProbe;
 
@@ -61,16 +61,19 @@ internal sealed class SteamCommentSession : ICommentPage
         typeof window.g_sessionID==='string' && location.search==='?nr_commend={{token}}'
         """;
 
-    public bool Inspect()
+    public string Inspect()
     {
         ensureActive();
         token = Guid.NewGuid().ToString("N");
-        inspected = null;
+        inspection = "profile_load_timeout";
         nextProbe = clock.ElapsedMilliseconds + 400;
         SteamHTMLSurface.LoadURL(browser, "https://steamcommunity.com/profiles/" + target + "/?nr_commend=" + token, null);
-        Pump(() => inspected.HasValue, 45000);
-        nextProbe = 0;
-        return inspected ?? throw new TimeoutException();
+        try
+        {
+            Pump(() => inspection == "ready", 45000);
+            return inspection;
+        }
+        finally { nextProbe = 0; }
     }
 
     public string Post(string comment)
@@ -115,11 +118,15 @@ internal sealed class SteamCommentSession : ICommentPage
                 SteamHTMLSurface.ExecuteJavascript(browser, $$"""
                     (function(){
                       if(!({{ProfileGuard}})||location.search!=='?nr_commend={{token}}'||document.readyState==='loading')return;
-                      const ready=({{Guard}})&&!!document.querySelector('#account_pulldown')&&
-                        !document.querySelector('[onclick*="ConfirmUnblock"],a[href*="ConfirmUnblock"]')&&
-                        Object.values(window.g_rgCommentThreads||{}).some(t=>t.m_strCommentThreadType==='Profile'&&
-                          String(t.m_rgCommentData.owner)==='{{target}}'&&t.m_elTextArea&&!t.m_elTextArea.disabled);
-                      document.title='NRCOMMENT:'+JSON.stringify({token:'{{token}}',page:true,ready:!!ready});
+                      let inspection = 'comments_unavailable';
+                      if (!({{Guard}}) || !document.querySelector('#account_pulldown'))
+                        inspection = 'web_account_unavailable';
+                      else if (document.querySelector('[onclick*="ConfirmUnblock"],a[href*="ConfirmUnblock"]'))
+                        inspection = 'profile_blocked';
+                      else if (Object.values(window.g_rgCommentThreads||{}).some(t=>t.m_strCommentThreadType==='Profile'&&
+                        String(t.m_rgCommentData.owner)==='{{target}}'&&t.m_elTextArea&&!t.m_elTextArea.disabled))
+                        inspection = 'ready';
+                      document.title='NRCOMMENT:'+JSON.stringify({token:'{{token}}',inspection});
                     })();
                     """);
             }
@@ -135,9 +142,13 @@ internal sealed class SteamCommentSession : ICommentPage
             using var document = JsonDocument.Parse(message.pchTitle[10..]);
             var root = document.RootElement;
             if (root.GetProperty("token").GetString() != token) return;
-            if (root.TryGetProperty("page", out var page) && page.ValueKind == JsonValueKind.True)
-                inspected = root.GetProperty("ready").ValueKind == JsonValueKind.True;
-            else if (root.TryGetProperty("state", out var state))
+            if (nextProbe > 0 && root.TryGetProperty("inspection", out var observation))
+            {
+                var value = observation.GetString();
+                if (value is "ready" or "web_account_unavailable" or "profile_blocked" or "comments_unavailable")
+                    inspection = value;
+            }
+            else if (nextProbe == 0 && root.TryGetProperty("state", out var state))
                 outcome = state.GetString();
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException) { }
