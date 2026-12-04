@@ -527,6 +527,8 @@ class _CaptureWorker(QObject):
         self._backend: _AutoCapture | _MaaCapture | _MssCapture | None = None
         self._backend_key: tuple[str, str, bool] | None = None
         self._failures = 0
+        self._last_failure_log = float("-inf")
+        self._failure_logged = False
         self._request_key: tuple[str, str, bool] | None = None
         self._waiting = False
         self._retry_at = 0.0
@@ -557,27 +559,31 @@ class _CaptureWorker(QObject):
                 self._log.debug("Capture is waiting for the target window: %s; retrying with backoff", error)
             self._waiting = True
             self._failures = 0
+            self._failure_logged = False
             self._retry_at = time.monotonic() + self._retry_delay
             self._retry_delay = min(self._retry_delay * 2, 2.0)
             self._close_backend()
         except Exception:
             self._failures += 1
-            if self._failures == 1:
+            now = time.monotonic()
+            if not self._failure_logged and now - self._last_failure_log >= 60:
                 self._log.exception(
                     "Capture failed in %s mode (process %s); will retry",
                     mode,
                     process or "(auto detect)",
                 )
+                self._last_failure_log = now
+                self._failure_logged = True
             if self._failures == 3:
-                self._log.warning("Capture backend is still failing after %d attempts", self._failures)
                 self.failed.emit(generation)
-            self._retry_at = time.monotonic() + 1
+            self._retry_at = now + 1
             self._close_backend()
         else:
             if image is not None and not image.isNull():
-                if self._failures:
+                if self._failure_logged:
                     self._log.info("Capture recovered in %s mode after %d failures", mode, self._failures)
                 self._failures = 0
+                self._failure_logged = False
                 self._waiting = False
                 self._retry_at = 0.0
                 self._retry_delay = 1.0
@@ -638,6 +644,7 @@ class _CaptureWorker(QObject):
         self._retry_at = 0.0
         self._retry_delay = 1.0
         self._failures = 0
+        self._failure_logged = False
 
     def _close_backend(self) -> None:
         backend, self._backend, self._backend_key = self._backend, None, None
@@ -726,8 +733,6 @@ class _MaaCapture:
         )
 
         dll_dir = self._plugin_dir / "native"
-        if not (dll_dir / "MaaWin32Screencap.dll").exists():
-            raise RuntimeError(f"MaaWin32Screencap.dll not found in {dll_dir}")
         if self._process:
             # Manually pinned capture process (e.g. a PS5 remote-play app): the game itself
             # does not run on this PC, so resolve the window through that process instead.
@@ -740,6 +745,8 @@ class _MaaCapture:
             hwnd = find_window_by_title(GAME_WINDOW_TITLE, accept=_is_game_window)
             if hwnd is None:
                 raise _CaptureWindowUnavailableError(f"Game window '{GAME_WINDOW_TITLE}' not found")
+        if not (dll_dir / "MaaWin32Screencap.dll").exists():
+            raise RuntimeError(f"MaaWin32Screencap.dll not found in {dll_dir}")
         methods = SCREENCAP_METHOD_MASKS.get(self._mode)
         if methods is None:
             raise RuntimeError(f"Unknown capture mode '{self._mode}'")

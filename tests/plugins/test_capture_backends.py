@@ -75,14 +75,15 @@ def test_auto_prefers_maa_on_windows(tmp_path, monkeypatch):
     backend.close()
 
 
-def test_auto_waits_when_maa_is_unavailable(tmp_path, monkeypatch):
+def test_auto_propagates_maa_backend_errors_to_the_capture_worker(tmp_path, monkeypatch):
     monkeypatch.setattr(capture, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(
         capture, "_MaaCapture", lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("unavailable"))
     )
     monkeypatch.setattr(capture, "_MssCapture", lambda: pytest.fail("auto must not use mss"))
     backend = capture._AutoCapture(tmp_path, "", SimpleNamespace(info=lambda *_args, **_kwargs: None))
-    assert backend.grab() is None
+    with pytest.raises(RuntimeError, match="unavailable"):
+        backend.grab()
     backend.close()
 
 

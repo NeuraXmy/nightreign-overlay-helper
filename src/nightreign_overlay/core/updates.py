@@ -175,7 +175,7 @@ def fetch_releases(source: str, deadline: float) -> list[Release]:
     except HTTPError as error:
         if source != "github" or error.code not in (403, 429):
             raise
-        log.warning("GitHub API returned HTTP %s; trying the public release feed", error.code)
+        log.debug("GitHub API returned HTTP %s; trying the public release feed", error.code)
         return fetch_github_feed(deadline)
 
 
@@ -273,7 +273,7 @@ def check_releases(timeout: float = CHECK_TIMEOUT) -> list[Release]:
                 log.info("%s latest release: %s", SOURCE_NAMES[source], releases[0].tag)
             results.put((source, releases, "No stable releases since v1.0.1" if not releases else ""))
         except Exception as error:
-            log.warning("%s release check failed: %s", source.title(), error)
+            log.debug("%s release check failed: %s", source.title(), error)
             results.put((source, None, str(error)))
 
     for source in REPOSITORIES:

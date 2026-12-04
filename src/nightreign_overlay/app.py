@@ -11,7 +11,7 @@ import cv2
 from PyQt6.QtCore import QLocale, QObject, QProcess, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
-from qfluentwidgets import FluentTranslator, InfoBar
+from qfluentwidgets import FluentTranslator
 
 from nightreign_overlay.core import i18n
 from nightreign_overlay.core.app_config import APP_CONFIG_NAMESPACE, AppConfig
@@ -163,12 +163,12 @@ class Application(QObject):
             )
 
     def _on_settings_save_failed(self, error: str) -> None:
-        self.window.bring_to_front()
-        InfoBar.error(
-            title=i18n.tr("settings_save.failed_title"),
-            content=i18n.tr("settings_save.failed_content", error=error),
-            duration=-1,
-            parent=self.window,
+        self.notices.add(
+            DiagnosticNotice(
+                i18n.tr("settings_save.failed_title"),
+                i18n.tr("settings_save.failed_content", error=error),
+                persistent=True,
+            )
         )
 
     def start(self) -> None:

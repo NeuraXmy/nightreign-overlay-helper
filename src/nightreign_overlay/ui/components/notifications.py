@@ -15,10 +15,14 @@ class DiagnosticNotices:
         self._clock = clock
         self._pending: dict[DiagnosticNotice, None] = {}
         self._active: set[DiagnosticNotice] = set()
+        self._last_shown: dict[DiagnosticNotice, float] = {}
         self._stopped = False
 
     def add(self, notice: DiagnosticNotice) -> None:
         if self._stopped or notice in self._active:
+            return
+        last_shown = self._last_shown.get(notice)
+        if last_shown is not None and self._clock() - last_shown < 30:
             return
         if self._window.is_present:
             self._show([notice], delayed=False)
@@ -51,6 +55,9 @@ class DiagnosticNotices:
             parent=self._window,
         )
         self._active.update(notices)
+        now = self._clock()
+        self._last_shown = {notice: shown for notice, shown in self._last_shown.items() if now - shown < 30}
+        self._last_shown.update(dict.fromkeys(notices, now))
         bar.closedSignal.connect(lambda: self._active.difference_update(notices))
 
     def _age(self, occurred_at: float) -> str:

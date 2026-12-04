@@ -227,6 +227,7 @@ class ConfigStore(QObject):
         self.path = path
         self.load_failed = False
         self.load_backup: Path | None = None
+        self._save_error = False
         self._data: dict[str, Any] = {}
         self._groups: list[ConfigGroup] = []
         self._import_pending = False
@@ -363,9 +364,14 @@ class ConfigStore(QObject):
         try:
             self._write_document(self.path, self._data)
             self._dirty = False
+            if self._save_error:
+                log.info("Settings save recovered")
+                self._save_error = False
         except (OSError, yaml.YAMLError) as e:
-            log.exception("Failed to save settings to %s", self.path)
-            self.saveFailed.emit(str(e))
+            if not self._save_error:
+                self._save_error = True
+                log.exception("Failed to save settings to %s", self.path)
+                self.saveFailed.emit(str(e))
 
     def _load(self) -> None:
         if not self.path.exists():
