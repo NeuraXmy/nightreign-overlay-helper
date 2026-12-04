@@ -27,7 +27,10 @@ from PyQt6.QtWidgets import QApplication, QWidget
 from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, SettingCard
 
 from nightreign_overlay.core.game_window import ForegroundPolicy
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.screens import capture_origin
+from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.capture.api import CaptureApi, CaptureSetupApi, FrameCaptured
 from nightreign_overlay.plugins.capture.config import CaptureConfig
@@ -164,6 +167,8 @@ class CapturePlugin(Plugin):
         self._callbacks: dict[int, FrameCallback] = {}
         self._game_window = None
         self._capture_status = "inactive"
+        self._permission_denied = False
+        self._permission_checked_at = float("-inf")
         self._capture_method: str | None = None
         self._capture_testing = False
         from nightreign_overlay.plugins.capture.detection import CaptureSetupController
@@ -339,6 +344,22 @@ class CapturePlugin(Plugin):
             if callback is not None:
                 QTimer.singleShot(0, lambda: self._resolve(request_id, None))
             return None
+        if sys.platform == "darwin":
+            now = time.monotonic()
+            if now - self._permission_checked_at >= 2:
+                self._permission_checked_at = now
+                backend = self.ctx.services.get(PlatformBackend)
+                denied = backend is not None and not backend.has_screen_capture_access()
+                if denied and not self._permission_denied:
+                    self.ctx.log.warning("Capture blocked by screen recording permission")
+                    self._notify_capture_failure("capture_permission")
+                elif self._permission_denied and not denied:
+                    self.ctx.log.info("Screen recording permission restored")
+                self._permission_denied = denied
+            if self._permission_denied:
+                if callback is not None:
+                    QTimer.singleShot(0, lambda: self._resolve(request_id, None))
+                return None
         self._ensure_worker()
         self._grab_requested.emit(
             request_id,
@@ -379,6 +400,16 @@ class CapturePlugin(Plugin):
 
     # -- capture thread -------------------------------------------------------------------------
 
+    def _notify_capture_failure(self, key: str) -> None:
+        self.ctx.publish(
+            DiagnosticNotice(core_tr("diagnostics.capture_title"), core_tr(f"diagnostics.{key}"))
+        )
+
+    @pyqtSlot(int)
+    def _on_capture_failed(self, generation: int) -> None:
+        if generation == self._generation:
+            self._notify_capture_failure("capture_failed")
+
     def _ensure_worker(self) -> None:
         if self._worker is not None:
             return
@@ -390,6 +421,7 @@ class CapturePlugin(Plugin):
         self._grab_requested.connect(worker.grab, queued)
         self._close_requested.connect(worker.close, queued)
         worker.grabbed.connect(self._on_grabbed, queued)
+        worker.failed.connect(self._on_capture_failed, queued)
         # ``finished`` is emitted on the capture thread itself, so backends are closed on their own thread.
         thread.finished.connect(worker.close, Qt.ConnectionType.DirectConnection)
         thread.start()
@@ -486,6 +518,7 @@ class _CaptureWorker(QObject):
 
     # Capture thread -> GUI thread: (request id, generation, frame or None).
     grabbed = pyqtSignal(int, int, object)
+    failed = pyqtSignal(int)
 
     def __init__(self, root_dir: Path, log: logging.Logger) -> None:
         super().__init__()
@@ -493,8 +526,7 @@ class _CaptureWorker(QObject):
         self._log = log
         self._backend: _AutoCapture | _MaaCapture | _MssCapture | None = None
         self._backend_key: tuple[str, str, bool] | None = None
-        self._last_error: tuple[str, str, type[Exception], str] | None = None
-        self._last_error_time = 0.0
+        self._failures = 0
         self._request_key: tuple[str, str, bool] | None = None
         self._waiting = False
         self._retry_at = 0.0
@@ -522,30 +554,30 @@ class _CaptureWorker(QObject):
             image = self._grab(mode, process, allow_foreground_activation)
         except _CaptureWindowUnavailableError as error:
             if not self._waiting:
-                self._log.warning(
-                    "Capture is waiting for the target window: %s; retrying with backoff", error
-                )
+                self._log.debug("Capture is waiting for the target window: %s; retrying with backoff", error)
             self._waiting = True
+            self._failures = 0
             self._retry_at = time.monotonic() + self._retry_delay
             self._retry_delay = min(self._retry_delay * 2, 2.0)
             self._close_backend()
-        except Exception as error:
-            signature = (mode, process, type(error), str(error))
-            now = time.monotonic()
-            if signature != self._last_error or now - self._last_error_time >= 60:
+        except Exception:
+            self._failures += 1
+            if self._failures == 1:
                 self._log.exception(
-                    "Capture failed in %s mode (process %s); will retry (repeats limited to once/minute)",
+                    "Capture failed in %s mode (process %s); will retry",
                     mode,
                     process or "(auto detect)",
                 )
-                self._last_error_time = now
-            self._last_error = signature
+            if self._failures == 3:
+                self._log.warning("Capture backend is still failing after %d attempts", self._failures)
+                self.failed.emit(generation)
+            self._retry_at = time.monotonic() + 1
             self._close_backend()
         else:
             if image is not None and not image.isNull():
-                if self._last_error is not None or self._waiting:
-                    self._log.info("Capture recovered in %s mode", mode)
-                    self._last_error = None
+                if self._failures:
+                    self._log.info("Capture recovered in %s mode after %d failures", mode, self._failures)
+                self._failures = 0
                 self._waiting = False
                 self._retry_at = 0.0
                 self._retry_delay = 1.0
@@ -605,7 +637,7 @@ class _CaptureWorker(QObject):
         self._waiting = False
         self._retry_at = 0.0
         self._retry_delay = 1.0
-        self._last_error = None
+        self._failures = 0
 
     def _close_backend(self) -> None:
         backend, self._backend, self._backend_key = self._backend, None, None
@@ -627,7 +659,6 @@ class _AutoCapture:
         self._log = log
         self._allow_foreground_activation = allow_foreground_activation
         self._maa: _MaaCapture | None = None
-        self._waiting_logged = False
 
     @property
     def selected_method(self) -> str | None:
@@ -646,25 +677,18 @@ class _AutoCapture:
                     allow_foreground_activation=self._allow_foreground_activation,
                 )
                 candidate.connect()
-            except Exception as error:
+            except Exception:
                 if candidate is not None:
                     candidate.close()
-                if not self._waiting_logged:
-                    self._log.info("Automatic Maa capture is waiting for the game window: %s", error)
-                    self._waiting_logged = True
-                return None
+                raise
             self._maa = candidate
-            self._waiting_logged = False
             self._log.info("Automatic capture candidate selected: Maa (%s)", candidate.selected_method)
         try:
             image = self._maa.grab()
-        except Exception as error:
+        except Exception:
             self._maa.close()
             self._maa = None
-            if not self._waiting_logged:
-                self._log.info("Automatic Maa capture is waiting for the game window: %s", error)
-                self._waiting_logged = True
-            return None
+            raise
         if image is not None and not image.isNull():
             return image
         self._maa.close()

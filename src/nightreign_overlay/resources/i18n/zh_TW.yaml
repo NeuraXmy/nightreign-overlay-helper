@@ -264,6 +264,16 @@ updates:
   history_limited: 目前更新來源僅提供近期版本。完整歷史請透過 GitHub / Gitee / CNB 連結查看。
 
 diagnostics:
+  p2p_title: '連線元件無法使用'
+  p2p_failed: '請查看連線狀態頁和日誌，確認連線元件已正確安裝。'
+  capture_title: '擷取畫面無法使用'
+  capture_failed: '擷取後端多次失敗。請檢查擷取設定和日誌。'
+  capture_permission: '請在系統設定中允許此應用程式錄製螢幕。'
+  settings_title: '設定讀取失敗'
+  settings_backup: '已使用預設設定。原設定已備份為 {name}。'
+  settings_no_backup: '已使用預設設定。備份失敗，詳情請見日誌。'
+  plugins_title: '部分功能未啟動'
+  plugins_failed: '請查看以下功能的頁面狀態及應用程式日誌。{names}'
   title: '診斷通知'
   just_now: '剛剛'
   minutes_ago: '{count} 分鐘前'

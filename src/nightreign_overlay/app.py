@@ -27,7 +27,7 @@ from nightreign_overlay.core.single_instance import SingleInstance
 from nightreign_overlay.meta import APP_AUTHOR, APP_ID, APP_NAME, APP_VERSION
 from nightreign_overlay.platforms import PlatformBackend, create_backend
 from nightreign_overlay.platforms.shell import configure_taskbar_identity
-from nightreign_overlay.plugin import PluginManager
+from nightreign_overlay.plugin import PluginManager, PluginState
 from nightreign_overlay.plugins.capture.api import CaptureSetupApi
 from nightreign_overlay.plugins.steam_recovery.api import RecoveryStopped
 from nightreign_overlay.ui.components.notifications import DiagnosticNotices
@@ -181,6 +181,28 @@ class Application(QObject):
         )
         self.game_monitor.start()
         self.plugins.start()
+        if self.store.load_failed:
+            backup = self.store.load_backup
+            content = (
+                i18n.tr("diagnostics.settings_backup", name=backup.name)
+                if backup
+                else i18n.tr("diagnostics.settings_no_backup")
+            )
+            self.notices.add(
+                DiagnosticNotice(i18n.tr("diagnostics.settings_title"), content, persistent=True)
+            )
+        failed = [
+            self.plugins.display_name(record.id)
+            for record in self.plugins.records()
+            if self.plugins.is_enabled(record.id) and record.state != PluginState.ACTIVE
+        ]
+        if failed:
+            self.notices.add(
+                DiagnosticNotice(
+                    i18n.tr("diagnostics.plugins_title"),
+                    i18n.tr("diagnostics.plugins_failed", names=", ".join(failed)),
+                )
+            )
         if self.tray is not None:
             self.tray.show()
         minimized = self._args.minimized or self.config.start_minimized.value

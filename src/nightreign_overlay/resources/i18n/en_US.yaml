@@ -266,6 +266,16 @@ updates:
   history_limited: Only recent releases are available from this source; use the GitHub / Gitee / CNB links for the full history.
 
 diagnostics:
+  p2p_title: 'Multiplayer helper unavailable'
+  p2p_failed: 'Check the multiplayer status page and log, and verify the helper is installed.'
+  capture_title: 'Capture unavailable'
+  capture_failed: 'The capture backend failed repeatedly. Check capture settings and the app log.'
+  capture_permission: 'Allow screen recording for this app in System Settings.'
+  settings_title: 'Could not read settings'
+  settings_backup: 'Defaults were loaded. The original settings were backed up as {name}.'
+  settings_no_backup: 'Defaults were loaded. The backup failed. See the app log for details.'
+  plugins_title: 'Some features could not start'
+  plugins_failed: 'Check the feature pages and app log for {names}.'
   title: 'Diagnostic alerts'
   just_now: 'Just now'
   minutes_ago: '{count} min ago'

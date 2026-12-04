@@ -101,6 +101,11 @@ class P2PLatencyPlugin(Plugin):
         self._service = service
         service.status_changed.connect(window.set_status)
         service.status_changed.connect(self._set_status)
+        service.unavailable.connect(
+            lambda: self.ctx.publish(
+                DiagnosticNotice(core_tr("diagnostics.p2p_title"), core_tr("diagnostics.p2p_failed"))
+            )
+        )
         service.peers_changed.connect(window.set_peers)
         service.snapshotReceived.connect(self._publish_snapshot)
         playtime = PlaytimeService(self)

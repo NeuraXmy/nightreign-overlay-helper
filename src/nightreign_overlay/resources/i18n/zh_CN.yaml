@@ -270,6 +270,16 @@ updates:
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
 diagnostics:
+  p2p_title: '联机组件不可用'
+  p2p_failed: '请查看联机状态页和应用日志，确认联机组件已正确安装。'
+  capture_title: '截图不可用'
+  capture_failed: '截图后端多次失败。请检查截图设置和应用日志。'
+  capture_permission: '请在系统设置中允许此应用录制屏幕。'
+  settings_title: '设置读取失败'
+  settings_backup: '已使用默认设置。原设置已备份为 {name}。'
+  settings_no_backup: '已使用默认设置。备份失败，详情见应用日志。'
+  plugins_title: '部分功能未启动'
+  plugins_failed: '请查看以下功能的页面状态及应用日志。{names}'
   title: '诊断通知'
   just_now: '刚刚'
   minutes_ago: '{count} 分钟前'

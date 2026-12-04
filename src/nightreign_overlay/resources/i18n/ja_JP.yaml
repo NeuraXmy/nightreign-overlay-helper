@@ -260,6 +260,16 @@ updates:
   history_limited: この更新元では最近のリリースのみを表示しています。全履歴は GitHub / Gitee / CNB リンクで確認できます。
 
 diagnostics:
+  p2p_title: 'マルチプレイ補助機能が利用できません'
+  p2p_failed: '連携状況ページとログを確認し、補助コンポーネントのインストールを確認してください。'
+  capture_title: '画面キャプチャを利用できません'
+  capture_failed: '画面キャプチャが繰り返し失敗しました。設定とログを確認してください。'
+  capture_permission: 'システム設定でこのアプリの画面収録を許可してください。'
+  settings_title: '設定を読み込めませんでした'
+  settings_backup: '既定の設定を読み込みました。元の設定は {name} に保存されました。'
+  settings_no_backup: '既定の設定を読み込みました。バックアップに失敗しました。詳細はログを確認してください。'
+  plugins_title: '一部の機能を起動できませんでした'
+  plugins_failed: '各機能のページとログを確認してください。{names}'
   title: '診断通知'
   just_now: 'たった今'
   minutes_ago: '{count} 分前'
