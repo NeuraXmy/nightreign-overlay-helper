@@ -419,6 +419,9 @@ def _load_nightlord_templates() -> tuple[tuple[int | None, np.ndarray], ...]:
 
 class MapDetector:
     def __init__(self, config: MapDetectionSettings | None = None, *, language: str | None = None) -> None:
+        self._missing_treasure_icons: set[int] = set()
+        self._reported_draw_failure = False
+        self._reported_alignment_failure = False
         self.config = config or MapDetectionSettings()
         localized = rendering_translator(language)
         self.language = localized.language
@@ -755,9 +758,14 @@ class MapDetector:
                 int(STD_MAP_SIZE[1] * 0.6),
             )
             img = align_image(img, map_bg, align_region)
-            log.info(f"MapDetector: Align map image time cost: {time.time() - align_t:.4f}s")
+            log.debug("MapDetector: Align map image time cost: %.4fs", time.time() - align_t)
+            if self._reported_alignment_failure:
+                log.info("MapDetector: Map image alignment recovered")
+                self._reported_alignment_failure = False
         except Exception as e:
-            log.warning(f"MapDetector: Align map image failed: {e}")
+            if not self._reported_alignment_failure:
+                log.warning("MapDetector: Align map image failed: %s", e, exc_info=True)
+                self._reported_alignment_failure = True
         return img, map_bg
 
     def _match_map_pattern(
@@ -1211,7 +1219,9 @@ class MapDetector:
             treasure = open_with_draw_size(f"treasures/treasure_{treasure_id}.png", (800, 800))
             icons.append((scale_size((375, 375)), treasure))
         except FileNotFoundError:
-            log.warning(f"Treasure image not found: treasure_{treasure_id}.png")
+            if treasure_id not in self._missing_treasure_icons:
+                self._missing_treasure_icons.add(treasure_id)
+                log.warning("Treasure image not found: treasure_%d.png", treasure_id)
 
         # 癫火塔
         if pattern.event_value == 3080:
@@ -1366,7 +1376,7 @@ class MapDetector:
             ret.overlay_images = []
             for i, result in enumerate(results):
                 try:
-                    log.info(f"MapDetector: Start to draw overlay image for pattern {result.pattern.id}")
+                    log.debug("MapDetector: Start to draw overlay image for pattern %s", result.pattern.id)
                     overlay_img = self._draw_overlay_image(result, draw_size, i)
                     ret.overlay_images.append(overlay_img)
                     ret.patterns.append(result.pattern)
@@ -1375,8 +1385,10 @@ class MapDetector:
                     if self._draws_since_gc == _GC_DRAW_INTERVAL:
                         self._draws_since_gc = 0
                         gc.collect()
-                except Exception as e:
-                    log.error(f"MapDetector: Draw overlay image of pattern {result.pattern.id} failed: {e}")
+                except Exception:
+                    if not self._reported_draw_failure:
+                        log.exception("MapDetector: Failed to draw overlay for pattern %s", result.pattern.id)
+                        self._reported_draw_failure = True
 
         # 识别指定位置的POI
         if param.poi_positions:

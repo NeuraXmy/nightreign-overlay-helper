@@ -12,7 +12,10 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon
 
+from nightreign_overlay.core.failure_streak import FailureStreak
 from nightreign_overlay.core.game_window import ForegroundPolicy
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding, InputDevice, InputStateListener
 from nightreign_overlay.plugins.input.config import InputConfig
@@ -100,6 +103,8 @@ class InputPlugin(Plugin):
 
     def on_load(self) -> None:
         self.config = self.ctx.config(InputConfig)
+        self._poll_failures = FailureStreak(self.ctx.log, "Controller polling")
+        self._joystick_failures = FailureStreak(self.ctx.log, "Controller initialization")
         self._keyboard_listener: object | None = None
         self._mouse_listener: object | None = None
         self._joystick_timer = QTimer(self)
@@ -107,6 +112,8 @@ class InputPlugin(Plugin):
         self._joystick_timer.timeout.connect(self._poll_joysticks)
         self._pygame: Any | None = None
         self._joysticks: dict[int, Any] = {}
+        self._joystick_count = 0
+        self._joystick_retry_at = 0.0
         self._polling_joysticks = False
         self._pressed_keyboard: list[_PressedInput] = []
         self._pressed_mouse: list[_PressedInput] = []
@@ -144,9 +151,7 @@ class InputPlugin(Plugin):
     def _start_keyboard_listener(self) -> None:
         try:
             from pynput import keyboard, mouse
-        except ImportError:
-            self.ctx.log.warning("pynput is not installed; physical keyboard and mouse input are unavailable")
-        else:
+
             self._keyboard_listener = keyboard.Listener(
                 on_press=self._on_keyboard_press,
                 on_release=self._on_keyboard_release,
@@ -154,7 +159,19 @@ class InputPlugin(Plugin):
             self._mouse_listener = mouse.Listener(on_click=self._on_mouse_click)
             self._keyboard_listener.start()
             self._mouse_listener.start()
+        except Exception:
+            self.ctx.log.exception("Could not start keyboard/mouse input")
+            self._notify_input_unavailable(InputDevice.KEYBOARD, InputDevice.MOUSE)
         self._start_joystick_polling()
+
+    def _notify_input_unavailable(self, *devices: InputDevice) -> None:
+        if any(
+            self._service.binding(action, HotkeyBinding(None)).device in devices
+            for action in self.config.bindings.value
+        ):
+            self.ctx.publish(
+                DiagnosticNotice(core_tr("diagnostics.input_title"), core_tr("diagnostics.input_failed"))
+            )
 
     def _on_keyboard_press(self, key: object) -> None:
         identifier = _pynput_identifier(key)
@@ -199,29 +216,41 @@ class InputPlugin(Plugin):
         os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
         try:
             import pygame
-        except ImportError:
-            self.ctx.log.warning("pygame is not installed; controller input is unavailable")
+
+            pygame.init()
+            pygame.joystick.init()
+        except Exception:
+            self.ctx.log.exception("Could not start controller input")
+            self._notify_input_unavailable(InputDevice.JOYSTICK)
             return
         self._pygame = pygame
-        pygame.init()
-        pygame.joystick.init()
         self._joystick_timer.start()
 
     def _scan_joysticks(self, pygame: Any) -> None:
         """Open newly connected controllers; SDL only reports button events for opened joysticks."""
         count = pygame.joystick.get_count()
         if count == len(self._joysticks):
+            self._joystick_failures.recovered(message="no longer failing")
             return
-        self._joysticks.clear()
+        now = time.monotonic()
+        if count == self._joystick_count and now < self._joystick_retry_at:
+            return
+        self._joystick_count = count
+        self._joystick_retry_at = now + 1
+        previous = self._joysticks
+        self._joysticks = {}
         for index in range(count):
             try:
                 joystick = pygame.joystick.Joystick(index)
                 joystick.init()
             except pygame.error as error:
-                self.ctx.log.error("Could not initialize joystick %d: %s", index, error)
+                self._joystick_failures.failed(f"joystick {index}: {error}", error)
                 continue
             self._joysticks[index] = joystick
-            self.ctx.log.info("Detected Joystick %d: %s", index, joystick.get_name())
+            if index not in previous:
+                self.ctx.log.info("Detected Joystick %d: %s", index, joystick.get_name())
+        if count == len(self._joysticks):
+            self._joystick_failures.recovered()
 
     def _poll_joysticks(self) -> None:
         pygame = self._pygame
@@ -234,8 +263,10 @@ class InputPlugin(Plugin):
             self._scan_joysticks(pygame)
             events = pygame.event.get()
         except pygame.error as error:
-            self.ctx.log.warning("Controller polling failed: %s", error)
+            self._poll_failures.failed(str(error), error)
             events = []
+        else:
+            self._poll_failures.recovered()
         finally:
             self._polling_joysticks = False
         if self._pygame is None:
@@ -288,6 +319,8 @@ class InputPlugin(Plugin):
                     self.ctx.log.exception("Failed to stop %s", attribute)
         if self._pygame is not None:
             self._joysticks.clear()
+            self._joystick_count = 0
+            self._joystick_retry_at = 0.0
             if not self._polling_joysticks:
                 self._pygame.quit()
             self._pygame = None

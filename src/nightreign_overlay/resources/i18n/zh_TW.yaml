@@ -264,6 +264,15 @@ updates:
   history_limited: 目前更新來源僅提供近期版本。完整歷史請透過 GitHub / Gitee / CNB 連結查看。
 
 diagnostics:
+  input_title: '部分快捷鍵無法使用'
+  input_failed: '輸入元件未啟動。請檢查輸入裝置權限，詳情請見日誌。'
+  audio_title: '試聽失敗'
+  audio_failed: '請檢查音訊檔與播放裝置，詳情請見日誌。'
+  resources_missing: '辨識資源缺少，請檢查安裝檔和日誌。'
+  map_calibrate: '請先校準地圖區域。'
+  map_region_changed: '地圖區域已變更，請重新辨識。'
+  map_capture: '無法擷取地圖區域。請開啟遊戲地圖並檢查校準。'
+  map_no_match: '無法辨識該據點，請手動選擇類型。'
   p2p_title: '連線元件無法使用'
   p2p_failed: '請查看連線狀態頁和日誌，確認連線元件已正確安裝。'
   capture_title: '擷取畫面無法使用'

@@ -19,6 +19,8 @@ from PyQt6.QtWidgets import (
 from qfluentwidgets import FluentIcon
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.audio.api import AudioNotifications
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb
@@ -203,6 +205,9 @@ class DayTimerPlugin(Plugin):
     def _check_templates(self, language: str) -> None:
         if self._detector is not None and not self._detector.available(language):
             self.ctx.log.error("DAY templates are unavailable for language %s", language)
+            self.ctx.publish(
+                DiagnosticNotice(self.ctx.tr("plugin.name"), core_tr("diagnostics.resources_missing"))
+            )
 
     def _watch_config(self) -> None:
         def on_language(value: Any) -> None:

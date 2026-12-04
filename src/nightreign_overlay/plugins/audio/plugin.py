@@ -10,6 +10,9 @@ from PyQt6.QtCore import QTimer, QUrl
 from PyQt6.QtMultimedia import QMediaPlayer
 
 from nightreign_overlay.core.app_config import AppConfig
+from nightreign_overlay.core.failure_streak import FailureStreak
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.audio.api import AudioApi
 from nightreign_overlay.plugins.audio.loop_stack import LoopAudioEntry, LoopAudioStack
@@ -31,6 +34,8 @@ class AudioPlugin(Plugin, AudioApi):
         self._loop_player: Any = None
         self._loop_output: Any = None
         self._loop_stack = LoopAudioStack()
+        self._finite_failures = FailureStreak(self.ctx.log, "Audio playback")
+        self._loop_failures = FailureStreak(self.ctx.log, "Looping audio playback")
         self._fade_timer = QTimer(self)
         self._fade_timer.setInterval(30)
         self._fade_timer.timeout.connect(self._fade_step)
@@ -66,6 +71,13 @@ class AudioPlugin(Plugin, AudioApi):
         self._player = QMediaPlayer(self)
         self._player.setAudioOutput(self._output)
         self._player.errorOccurred.connect(self._on_finite_error)
+        self._player.playbackStateChanged.connect(
+            lambda state: (
+                self._finite_failures.recovered()
+                if state == QMediaPlayer.PlaybackState.PlayingState
+                else None
+            )
+        )
 
     _ensure_finite = _ensure_player
 
@@ -80,6 +92,11 @@ class AudioPlugin(Plugin, AudioApi):
         self._loop_player.setLoops(QMediaPlayer.Loops.Infinite)
         self._loop_player.errorOccurred.connect(self._on_loop_error)
         self._loop_player.mediaStatusChanged.connect(self._on_loop_media_status)
+        self._loop_player.playbackStateChanged.connect(
+            lambda state: (
+                self._loop_failures.recovered() if state == QMediaPlayer.PlaybackState.PlayingState else None
+            )
+        )
 
     def _on_loop_media_status(self, status: QMediaPlayer.MediaStatus) -> None:
         if status == QMediaPlayer.MediaStatus.LoadedMedia and self._loop_stack.top is not None:
@@ -88,13 +105,22 @@ class AudioPlugin(Plugin, AudioApi):
                 self._loop_player.setPosition(position)
 
     def _on_finite_error(self, *_args: object) -> None:
-        self.ctx.log.warning("Audio playback failed: %s", self._player.errorString())
+        self._record_failure(self._finite_failures, self._owner, self._player.errorString())
         self.stop()
 
     def _on_loop_error(self, *_args: object) -> None:
-        self.ctx.log.warning("Looping audio playback failed: %s", self._loop_player.errorString())
-        if self._loop_stack.top is not None:
-            self.stop_loop(self._loop_stack.top.owner)
+        if (entry := self._loop_stack.top) is not None:
+            self._record_failure(self._loop_failures, entry.owner, self._loop_player.errorString())
+            self.stop_loop(entry.owner)
+
+    def _record_failure(
+        self, streak: FailureStreak, owner: str, reason: str, error: Exception | None = None
+    ) -> None:
+        streak.failed(reason, error)
+        if owner.endswith(":test"):
+            self.ctx.publish(
+                DiagnosticNotice(core_tr("diagnostics.audio_title"), core_tr("diagnostics.audio_failed"))
+            )
 
     @staticmethod
     def _valid_path(path: str) -> Path | None:
@@ -105,7 +131,7 @@ class AudioPlugin(Plugin, AudioApi):
         candidate = self._valid_path(path)
         if candidate is None:
             if path:
-                self.ctx.log.warning("Audio file is unavailable: %s", path)
+                self._record_failure(self._finite_failures, owner, f"audio file unavailable: {path}")
             return False
         try:
             self._ensure_player()
@@ -116,8 +142,8 @@ class AudioPlugin(Plugin, AudioApi):
             self._player.setSource(QUrl.fromLocalFile(str(candidate.resolve())))
             self._player.play()
             return True
-        except Exception:
-            self.ctx.log.exception("Could not play audio: %s", path)
+        except Exception as error:
+            self._record_failure(self._finite_failures, owner, f"could not play {path}", error)
             self.stop()
             return False
 
@@ -140,9 +166,13 @@ class AudioPlugin(Plugin, AudioApi):
         candidate = self._valid_path(path)
         if candidate is None:
             if path:
-                self.ctx.log.warning("Looping audio file is unavailable: %s", path)
+                self._record_failure(self._loop_failures, owner, f"audio file unavailable: {path}")
             return False
-        self._ensure_loop()
+        try:
+            self._ensure_loop()
+        except Exception as error:
+            self._record_failure(self._loop_failures, owner, f"could not initialize audio for {path}", error)
+            return False
         previous_top = self._loop_stack.top
         is_playing = self._loop_player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
         if previous_top is not None and is_playing:

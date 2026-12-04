@@ -10,6 +10,8 @@ from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.art_timer.config import ArtTimerConfig
 from nightreign_overlay.plugins.art_timer.detector import ArtDetector
@@ -118,6 +120,9 @@ class ArtTimerPlugin(Plugin):
         self._detector = ArtDetector(self.ctx.resource("icons"))
         if missing := self._detector.missing():
             self.ctx.log.error("Art icons are unavailable: %s", ", ".join(missing))
+            self.ctx.publish(
+                DiagnosticNotice(self.ctx.tr("plugin.name"), core_tr("diagnostics.resources_missing"))
+            )
         region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         self.ctx.log.info("Art region: %s", list(region.getRect()) if region else None)
         self._register_hotkeys(self.ctx.services.require(HotkeyApi))

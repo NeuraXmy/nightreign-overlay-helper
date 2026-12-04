@@ -23,6 +23,8 @@ from PyQt6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout, QWidget
 from qfluentwidgets import isDarkTheme, qconfig
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.i18n import tr as core_tr
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.screens import mapping_for_rect, screen_mappings
 from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
@@ -63,7 +65,7 @@ class _RegionService(RegionApi):
         result = self._select([target], require_freeze=False, screenshot_path=screenshot_path)
         selected = result[0].get(0) if result is not None else None
         if selected is None:
-            ctx.log.warning("Region %s setting canceled", key)
+            ctx.log.debug("Region %s setting canceled", key)
             return None
         self.save_region(key, selected)
         if result is not None:
@@ -128,11 +130,16 @@ class _RegionService(RegionApi):
         if not freeze and backend is not None:
             backend.request_screen_capture_access()
             if require_freeze:
-                ctx.log.error("Screen capture permission missing; cannot sample the frozen screen")
+                ctx.log.debug("Screen capture permission missing; cannot sample the frozen screen")
+                ctx.publish(
+                    DiagnosticNotice(
+                        core_tr("diagnostics.capture_title"), core_tr("diagnostics.capture_permission")
+                    )
+                )
                 return None
             # Without permission the frozen frame would only show this app's own windows, so the
             # selector stays translucent over the live screen instead.
-            ctx.log.warning("Screen capture permission missing; selecting over the live screen")
+            ctx.log.debug("Screen capture permission missing; selecting over the live screen")
         if overlays is not None:
             overlays.mainWindowHideRequested.emit()
         try:
@@ -555,7 +562,7 @@ class _SelectionDialog(QDialog):
 
     def _save(self) -> None:
         if not self.items:
-            self._log.warning("No region drawn; nothing to save")
+            self._log.debug("No region drawn; nothing to save")
             return
         if self.screenshot_path is not None:
             self.screen().grabWindow(0).save(self.screenshot_path)

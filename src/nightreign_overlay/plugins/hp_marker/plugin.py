@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon
 
 from nightreign_overlay.core.debug import DebugImageApi
+from nightreign_overlay.core.failure_streak import FailureStreak
 from nightreign_overlay.core.screens import screen_mappings
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb
@@ -85,6 +86,7 @@ class HpMarkerPlugin(Plugin):
         self._completed.connect(self._on_completed, Qt.ConnectionType.QueuedConnection)
 
     def on_activate(self) -> None:
+        self._detection_failures = FailureStreak(self.ctx.log, "HP detection")
         self._generation += 1
         self._active = True
         self._region = None
@@ -184,8 +186,9 @@ class HpMarkerPlugin(Plugin):
         if self.ctx.services.require(RegionApi).region(_REGION_KEY) != job.region:
             return
         if error is not None:
-            self.ctx.log.error("HP detection failed: %s", error)
+            self._detection_failures.failed(str(error), error)
             return
+        self._detection_failures.recovered()
         debug = self.ctx.services.get(DebugImageApi)
         if debug is not None:
             debug.save(

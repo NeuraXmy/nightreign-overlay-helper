@@ -270,6 +270,15 @@ updates:
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
 diagnostics:
+  input_title: '部分热键不可用'
+  input_failed: '输入组件未启动。请检查键盘、鼠标或手柄权限，详情见应用日志。'
+  audio_title: '试听失败'
+  audio_failed: '请检查音频文件和播放设备，详情见应用日志。'
+  resources_missing: '识别资源缺失，请检查安装文件和应用日志。'
+  map_calibrate: '请先标定地图区域。'
+  map_region_changed: '地图区域已变化，请重新识别。'
+  map_capture: '未能截取地图区域。请打开游戏地图并检查标定。'
+  map_no_match: '未能识别该据点，请手动选择类型。'
   p2p_title: '联机组件不可用'
   p2p_failed: '请查看联机状态页和应用日志，确认联机组件已正确安装。'
   capture_title: '截图不可用'

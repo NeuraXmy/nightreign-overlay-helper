@@ -8,6 +8,7 @@ from PyQt6.QtCore import QRect, QTimer
 from PyQt6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon
 
+from nightreign_overlay.core.failure_streak import FailureStreak
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.audio.api import AudioNotifications
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb, hdr_to_sdr
@@ -72,6 +73,7 @@ class DebuffTimerPlugin(Plugin):
         self._clock.timeout.connect(self._tick)
 
     def on_activate(self) -> None:
+        self._check_failures = FailureStreak(self.ctx.log, "Status meter check")
         self._detector = DebuffDetector(self.ctx.resource("icons"))
         self._active = True
         hotkeys = self.ctx.services.require(HotkeyApi)
@@ -138,7 +140,13 @@ class DebuffTimerPlugin(Plugin):
             return None
         if frame.hdr:
             rgb = hdr_to_sdr(rgb)
-        return self._detector.detect(rgb).present
+        try:
+            result = self._detector.detect(rgb).present
+        except Exception as error:
+            self._check_failures.failed(str(error), error)
+            return None
+        self._check_failures.recovered()
+        return result
 
     def _on_frame(self, frame: FrameCaptured) -> None:
         # Other plugins' frames must never change a running countdown.
@@ -208,8 +216,10 @@ class DebuffTimerPlugin(Plugin):
             # Capture/region failure is not a visual negative. Retry without
             # creating a second outstanding request or changing the stack.
             self._retry_at = time.monotonic() + 1.0
-            self.ctx.log.warning("Status meter check unavailable; retrying in 1s")
+            if frame is not None and regions.region(_REGION_KEY) == region:
+                self._check_failures.failed("could not read the meter in the configured region")
             return
+        self._check_failures.recovered()
         if present:
             self._level = min(_MAX_LEVEL, self._level + 1)
             self._cycle_period = _PERIOD

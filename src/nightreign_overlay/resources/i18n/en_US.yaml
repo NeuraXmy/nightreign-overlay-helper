@@ -266,6 +266,15 @@ updates:
   history_limited: Only recent releases are available from this source; use the GitHub / Gitee / CNB links for the full history.
 
 diagnostics:
+  input_title: 'Some hotkeys are unavailable'
+  input_failed: 'The input backend could not start. Check input permissions and the app log.'
+  audio_title: 'Audio preview failed'
+  audio_failed: 'Check the audio file and playback device. See the app log for details.'
+  resources_missing: 'Recognition resources are missing. Check the installation and app log.'
+  map_calibrate: 'Calibrate the map area first.'
+  map_region_changed: 'The map area changed. Run recognition again.'
+  map_capture: 'Could not capture the map area. Open the in-game map and check calibration.'
+  map_no_match: 'Could not recognize this point of interest. Select its type manually.'
   p2p_title: 'Multiplayer helper unavailable'
   p2p_failed: 'Check the multiplayer status page and log, and verify the helper is installed.'
   capture_title: 'Capture unavailable'

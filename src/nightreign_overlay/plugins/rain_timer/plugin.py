@@ -312,7 +312,7 @@ class RainTimerPlugin(Plugin):
         finally:
             self._calibrating = False
         if samples is None:
-            self.ctx.log.warning("align hp color setting canceled")
+            self.ctx.log.debug("HP color calibration canceled")
             return
         # Only the colours of the current image mode are replaced.
         hdr = self._hdr_enabled()
