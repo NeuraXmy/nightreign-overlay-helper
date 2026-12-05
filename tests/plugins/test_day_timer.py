@@ -95,6 +95,24 @@ def test_detector_handles_padded_rows_and_out_of_frame_regions(qapp: QApplicatio
     assert detector.detect(frame, QRect(500, 500, 20, 20), "chs", 0.5).day is None
 
 
+def test_detector_skips_matching_with_no_white_pixels(qapp: QApplication, monkeypatch: pytest.MonkeyPatch):
+    def unexpected_match(*args, **kwargs):
+        pytest.fail("An empty white mask should skip template matching")
+
+    monkeypatch.setattr(day_detector.cv2, "matchTemplate", unexpected_match)
+    detector = DayDetector(_TEMPLATES)
+    frame = QImage(600, 200, QImage.Format.Format_RGB32)
+    frame.fill(0)
+
+    result = detector.detect(frame, QRect(120, 10, 342, 95), "chs", 1.0)
+    assert result is not None and result.day is None
+    assert result.scores == (1.0, 1.0, 1.0)
+
+    result = detector.detect(frame, QRect(120, 10, 20, 95), "chs", 1.0)
+    assert result is not None and result.day is None
+    assert result.scores == (float("inf"),) * 3
+
+
 def test_detector_caches_scaled_masks_only_for_the_current_language(monkeypatch):
     resized = []
     resize = day_detector._scale_mask

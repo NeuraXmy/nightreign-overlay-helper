@@ -106,9 +106,13 @@ def _scale_mask(mask: np.ndarray) -> tuple[np.ndarray, ...]:
 
 
 def _match_mask(image: np.ndarray, scaled_masks: tuple[np.ndarray, ...]) -> float:
+    empty_mask = cv2.countNonZero(image) == 0
     score = float("inf")
     for resized in scaled_masks:
         if resized.shape[0] > image.shape[0] or resized.shape[1] > image.shape[1]:
             continue
+        if empty_mask:
+            # OpenCV returns 1.0 for a zero-energy image window with TM_SQDIFF_NORMED.
+            return 1.0
         score = min(score, cv2.minMaxLoc(cv2.matchTemplate(image, resized, cv2.TM_SQDIFF_NORMED))[0])
     return score
