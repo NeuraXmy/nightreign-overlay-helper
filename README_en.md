@@ -30,7 +30,7 @@ The current version is developed on [`main`](https://github.com/NeuraXmy/nightre
 1. Download and fully extract the [Windows release ZIP](https://github.com/NeuraXmy/nightreign-overlay-helper/releases). Keep `_internal/`, `bin/`, `third-party/`, and all other bundled files alongside the EXE. Do not move the EXE on its own. Python and .NET runtimes are included; no separate installation is needed.
 2. Run `nightreign-overlay-helper.exe` and approve the administrator prompt. Sign in to Steam before using Co-op Status.
 3. Set the game to windowed or borderless windowed mode. On Windows, regions without manual calibration use automatic defaults for a 16:9 game window; saved manual regions take priority. Follow each feature's **Tutorial** tab to select the game language, configure shortcuts, and adjust regions when needed.
-4. Right-click an overlay or the system tray icon to open the main window. Closing it hides the app to the tray; choose **Quit** from the context menu to exit completely.
+4. Right-click or left-double-click an overlay, or right-click the system tray icon, to open the menu and access the main window. Closing the main window hides the app to the tray. Choose **Quit** from the menu to exit completely.
 
 Move the overlays while the main window is open. Display mode, opacity, and other options are available in General Settings.
 

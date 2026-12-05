@@ -6,7 +6,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 import pytest
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QPoint, QSize, Qt
+from PyQt6.QtGui import QContextMenuEvent
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication, QWidget
 
 from nightreign_overlay.core.app_config import AppConfig
@@ -71,6 +73,18 @@ def test_scale_resizes_window(window: OverlayWindow) -> None:
 def test_opacity(window: OverlayWindow) -> None:
     window.config.opacity.set(40)
     assert window.windowOpacity() == pytest.approx(0.4, abs=0.01)
+
+
+def test_left_double_click_and_context_event_open_the_same_menu(window, monkeypatch):
+    positions = []
+    monkeypatch.setattr(window, "_open_context_menu", positions.append)
+    point = QPoint(20, 20)
+    global_point = window.mapToGlobal(point)
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, pos=point)
+    assert positions == [global_point]
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, point, global_point)
+    window.contextMenuEvent(event)
+    assert positions == [global_point, global_point]
 
 
 def test_all_transparent_overlays_request_native_nonactivation(core, store, monkeypatch):

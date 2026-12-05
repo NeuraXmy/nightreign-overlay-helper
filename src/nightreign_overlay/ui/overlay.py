@@ -382,8 +382,19 @@ class OverlayWindow(QWidget):
         elif user_move and self._drag_offset is None and not self._applying_mode and self.isVisible():
             self._save_position()
 
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseDoubleClickEvent(event)
+            return
+        self._drag_offset = None
+        event.accept()
+        self._open_context_menu(event.globalPosition().toPoint())
+
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
-        """Keep the overlay menu equivalent to the legacy open-settings / quit menu."""
+        event.accept()
+        self._open_context_menu(event.globalPos())
+
+    def _open_context_menu(self, position: QPoint) -> None:
         menu = RoundMenu(parent=self)
         menu.addAction(
             Action(
@@ -404,7 +415,7 @@ class OverlayWindow(QWidget):
         # Legacy is_menu_opened: the menu takes the focus from the game, which must not hide its overlay.
         self.manager.foreground.set_ui_active("overlay_menu", True)
         try:
-            menu.exec(event.globalPos())
+            menu.exec(position)
         finally:
             self.manager.foreground.set_ui_active("overlay_menu", False)
 
