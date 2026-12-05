@@ -1,4 +1,4 @@
-"""macOS window enumeration for the manual capture-process picker."""
+"""macOS window and process queries for capture settings."""
 
 from __future__ import annotations
 

@@ -1,0 +1,30 @@
+﻿plugin:
+  name: 音訊擷取
+  description: 擷取遊戲音訊以進行自動偵測。
+settings:
+  title: 音訊擷取
+  mode: 擷取方式
+  modes:
+    process: 擷取特定程序
+    endpoint: 擷取特定裝置
+  process:
+    title: 音訊擷取程序
+    auto: 自動偵測
+    current: "目前：{process}"
+    dialog_title: 選擇音訊擷取程序
+    dialog_hint: 選擇提供遊戲音訊的視窗
+    confirm: 確定
+    cancel: 取消
+  endpoint_title: 輸出裝置
+  default_endpoint: 系統預設裝置
+  missing_endpoint: 儲存的裝置目前無法使用
+  preview: 監聽狀態
+diagnostics:
+  unsupported: 目前的擷取方式無法在此系統使用，請更換擷取方式。
+  failed: 音訊擷取失敗，程式會重試。可在一般設定查看監聽狀態，並在記錄中查看原因。
+status:
+  inactive: 未擷取
+  waiting: 等待音訊來源
+  running: 擷取中
+  unsupported: 系統不支援此擷取方式
+  error: 擷取失敗，等待重試

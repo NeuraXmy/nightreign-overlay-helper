@@ -336,6 +336,8 @@ def test_result_is_discarded_if_detection_becomes_disallowed(plugin, monkeypatch
 
 def test_failure_retries_selected_backend_without_desktop_fallback(plugin, monkeypatch):
     attempts = []
+    clock = [0.0]
+    monkeypatch.setattr(capture, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     def unavailable(*args, **kwargs):
         attempts.append((args, kwargs))
@@ -344,6 +346,9 @@ def test_failure_retries_selected_backend_without_desktop_fallback(plugin, monke
     monkeypatch.setattr(capture, "_MaaCapture", unavailable)
     plugin.config.mode.set("framepool")
     assert _request(plugin) is None
+    assert _request(plugin) is None
+    assert len(attempts) == 1
+    clock[0] = 1.0
     assert _request(plugin) is None
     assert len(attempts) == 2
 
@@ -464,19 +469,20 @@ def test_repeated_capture_failures_are_throttled_and_recovery_is_logged(qapp, mo
         assert sum("Capture failed" in message for message in caplog.messages) == 1
         clock[0] = 61
         worker.grab(100, 0, "background", "", False, True)
-        assert sum("Capture failed" in message for message in caplog.messages) == 2
+        assert sum("Capture failed" in message for message in caplog.messages) == 1
         image = QImage(2, 2, QImage.Format.Format_RGB32)
         image.fill(0)
         monkeypatch.setattr(worker, "_grab", lambda *_args: image)
+        clock[0] = 62
         worker.grab(101, 0, "background", "", False, True)
         assert frames[-1] is not None
-        assert "Capture recovered in background mode" in caplog.messages
+        assert "Capture recovered in background mode after 2 failures" in caplog.messages
         monkeypatch.setattr(worker, "_grab", fail)
         worker.grab(102, 0, "background", "", False, True)
-        assert sum("Capture failed" in message for message in caplog.messages) == 3
+        assert sum("Capture failed" in message for message in caplog.messages) == 2
 
 
-def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatch, caplog):
+def test_missing_window_logs_debug_once_and_backs_off_until_recovery(qapp, monkeypatch, caplog):
     import logging
 
     clock = [0.0]
@@ -490,14 +496,14 @@ def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatc
         raise capture._CaptureWindowUnavailableError("Game window not found")
 
     monkeypatch.setattr(worker, "_grab", unavailable)
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.DEBUG, logger=worker._log.name):
         for tick in range(241):
             clock[0] = tick / 4
             worker.grab(tick, 0, "dxgi_desktop_dup", "", False, True)
         assert attempts == [0, *range(1, 60, 2)]
         assert len(frames) == 241 and all(frame is None for frame in frames)
         assert len(caplog.records) == 1
-        assert caplog.records[0].levelno == logging.WARNING
+        assert caplog.records[0].levelno == logging.DEBUG
         assert caplog.records[0].exc_info is None
         image = QImage(2, 2, QImage.Format.Format_RGB32)
         image.fill(0)
@@ -505,11 +511,10 @@ def test_missing_window_warns_once_and_backs_off_until_recovery(qapp, monkeypatc
         clock[0] = 62
         worker.grab(241, 0, "dxgi_desktop_dup", "", False, True)
         assert frames[-1] is not None
-        assert "Capture recovered in dxgi_desktop_dup mode" in caplog.messages
         monkeypatch.setattr(worker, "_grab", unavailable)
         worker.grab(242, 0, "dxgi_desktop_dup", "", False, True)
         assert worker._retry_at == 63  # A new waiting episode starts at one second again.
-        assert sum(record.levelno == logging.WARNING for record in caplog.records) == 2
+        assert sum(record.levelno == logging.DEBUG for record in caplog.records) == 2
     worker.close()
 
 

@@ -1,8 +1,14 @@
 ## Overview
 
-By recognizing the DAY I / DAY II / DAY III icons that appear at the start of each day in the game, the overlay automatically runs the circle countdown. You can also control the timer with shortcuts.
+The overlay automatically starts the circle countdown when it recognizes the DAY I / DAY II / DAY III banner or the sound that plays when it appears. You can also control the timer with shortcuts.
 
-## Initial setup
+Opening the map or inventory can obscure the banner. Audio detection requires game sound. Both methods are enabled by default.
+
+## Initial setup for audio detection
+
+Under General Settings → Audio capture, check Monitoring status to see whether game audio is being captured. If it is missing, try changing the capture method or the target process or device.
+
+## Initial setup for image detection
 
 ### 1. Select your NIGHTREIGN game language.
 

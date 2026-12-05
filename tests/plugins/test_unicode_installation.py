@@ -35,6 +35,7 @@ from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.plugin import PluginManager, PluginState
 from nightreign_overlay.plugins.art_timer.detector import ArtDetector
 from nightreign_overlay.plugins.audio.defaults import BUNDLED_CUES
+from nightreign_overlay.plugins.day_timer.audio_detector import DayAudioDetector
 from nightreign_overlay.plugins.day_timer.detector import LANGUAGES, DayDetector
 from nightreign_overlay.plugins.debuff_timer.detector import DebuffDetector
 from nightreign_overlay.plugins.hp_marker.material import MaterialModel
@@ -55,7 +56,7 @@ services.register(AppConfig, store.bind(AppConfig, "app"))
 manager = PluginManager(store, translator, services, EventBus())
 manager.discover()
 expected = {
-    "art_timer", "audio", "capture", "crosshair", "day_timer", "hp_marker", "hud",
+    "art_timer", "audio", "audio_capture", "capture", "crosshair", "day_timer", "hp_marker", "hud",
     "input",
     "map_detect",
     "p2p_latency",
@@ -72,6 +73,7 @@ assert all(record.state == PluginState.INACTIVE for record in manager.records())
 assert all(record.plugin is not None for record in manager.records())
 plugins = PACKAGE_DIR / "plugins"
 days = DayDetector(plugins / "day_timer/templates")
+DayAudioDetector(plugins / "day_timer/audio_templates/reference.npz", 250)
 assert all(days.available(language) for language in LANGUAGES)
 assert not ArtDetector(plugins / "art_timer/icons").missing()
 assert len(DebuffDetector(plugins / "debuff_timer/icons").templates) == 40

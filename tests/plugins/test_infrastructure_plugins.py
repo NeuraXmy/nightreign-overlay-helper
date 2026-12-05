@@ -453,8 +453,6 @@ def test_region_bounds_validate_storage_import_and_runtime(store):
 def test_real_input_initialization_cleans_keyboard_when_mouse_start_fails(store, tmp_path, monkeypatch):
     import sys
 
-    import pytest
-
     calls = []
 
     class Keyboard:
@@ -481,7 +479,7 @@ def test_real_input_initialization_cleans_keyboard_when_mouse_start_fails(store,
     )
     plugin = _input_plugin(store, tmp_path)
     plugin.config.enable_global_listener.set(True)
-    with pytest.raises(RuntimeError, match="mouse unavailable"):
-        plugin.on_activate()
+    plugin.on_activate()
+    assert calls == ["keyboard started", "keyboard stopped", "mouse stopped"]
     plugin.ctx.release()
     assert calls == ["keyboard started", "keyboard stopped", "mouse stopped"]

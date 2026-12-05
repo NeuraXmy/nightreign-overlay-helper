@@ -23,6 +23,7 @@ from nightreign_overlay.core.i18n import tr as core_tr
 from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest
 from nightreign_overlay.plugins.audio.api import AudioNotifications
+from nightreign_overlay.plugins.audio_capture.api import AudioCaptureApi, AudioCaptured
 from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured, crop_rgb
 from nightreign_overlay.plugins.day_timer.api import (
     DayPhaseChanged,
@@ -31,6 +32,7 @@ from nightreign_overlay.plugins.day_timer.api import (
     Phase,
     format_period,
 )
+from nightreign_overlay.plugins.day_timer.audio_detector import DayAudioDetector
 from nightreign_overlay.plugins.day_timer.config import DayTimerConfig
 from nightreign_overlay.plugins.day_timer.detector import DayDetector
 from nightreign_overlay.plugins.hud.api import HudApi
@@ -157,6 +159,7 @@ class DayTimerPlugin(Plugin):
         kind=PluginKind.FEATURE,
         icon="STOP_WATCH",
         requires=("capture", "hud", "input", "region", "audio"),
+        optional=("audio_capture",),
         order=0,
     )
 
@@ -167,6 +170,11 @@ class DayTimerPlugin(Plugin):
         self.phase: Phase | None = None
         self._phase_started: float | None = None
         self._detector: DayDetector | None = None
+        self._audio_detector: DayAudioDetector | None = None
+        self._audio_stream: AudioCaptureApi | None = None
+        self._image_stream: CaptureApi | None = None
+        self._last_image_at = -float("inf")
+        self._last_detection_source: str | None = None
         self._hud: _DayTimerHud | None = None
         self._progress: list[QProgressBar] = []
         self._calibrating = False
@@ -187,20 +195,80 @@ class DayTimerPlugin(Plugin):
         self._watch_config()
         self.ctx.provide(DayTimerApi, _DayTimerService(self))
         self.ctx.subscribe(FrameCaptured, self._on_frame)
-        capture = self.ctx.services.require(CaptureApi)
-        capture.acquire_stream(self.id)
-        self.ctx.on_cleanup(lambda: capture.release_stream(self.id))
+        self.ctx.subscribe(AudioCaptured, self._on_audio)
+        self.ctx.services.serviceChanged.connect(self._service_changed)
+        self.ctx.on_cleanup(lambda: self.ctx.services.serviceChanged.disconnect(self._service_changed))
+        self.ctx.on_cleanup(self._release_detection_streams)
+        self._sync_detection_streams()
         self._register_hotkeys(self.ctx.services.require(HotkeyApi))
         self._create_hud(self.ctx.services.require(HudApi))
         self._clock.start()
         self.ctx.on_cleanup(self._clock.stop)
 
     def on_deactivate(self) -> None:
+        self._release_detection_streams()
         self._audio.reset()
         self.day = self.phase = self._phase_started = None
         self._hud = None
         self._progress.clear()
         self._detector = None
+
+    def _release_detection_streams(self) -> None:
+        if self._image_stream is not None:
+            self._image_stream.release_stream(self.id)
+            self._image_stream = None
+        if self._audio_stream is not None:
+            self._audio_stream.release_stream(self.id)
+            self._audio_stream = None
+        self._audio_detector = None
+        self._last_image_at = -float("inf")
+
+    def _service_changed(self, api: type) -> None:
+        if api is AudioCaptureApi:
+            self._sync_detection_streams()
+
+    def _sync_detection_streams(self, _value: object = None) -> None:
+        method = self.config.detection_method.value
+        auto = self.config.auto_detect.value
+        image = self.ctx.services.get(CaptureApi) if auto and method != "audio" else None
+        if image is not self._image_stream:
+            if self._image_stream is not None:
+                self._image_stream.release_stream(self.id)
+            self._image_stream = image
+            self._last_image_at = -float("inf")
+            if image is not None:
+                image.acquire_stream(self.id)
+
+        audio = self.ctx.services.get(AudioCaptureApi) if auto and method != "image" else None
+        if audio is not self._audio_stream:
+            if self._audio_stream is not None:
+                self._audio_stream.release_stream(self.id)
+            self._audio_stream = audio
+            self._audio_detector = None
+            if audio is not None:
+                self._reload_audio_template()
+
+    def _reload_audio_template(self, _value: object = None) -> None:
+        if self._audio_stream is None:
+            return
+        # Retain the stream when only the template length changes.
+        was_loaded = self._audio_detector is not None
+        try:
+            self._audio_detector = DayAudioDetector(
+                self.ctx.resource("audio_templates", "reference.npz"), self.config.audio_template_ms.value
+            )
+        except Exception:
+            self._audio_failed("DAY audio templates could not be loaded", "audio_template_failed")
+            return
+        if not was_loaded:
+            self._audio_stream.acquire_stream(self.id)
+
+    def _audio_failed(self, details: str, key: str) -> None:
+        self.ctx.log.exception(details)
+        self._audio_detector = None
+        if self._audio_stream is not None:
+            self._audio_stream.release_stream(self.id)
+        self.ctx.publish(DiagnosticNotice(self.ctx.tr("plugin.name"), self.ctx.tr(f"diagnostics.{key}")))
 
     def _check_templates(self, language: str) -> None:
         if self._detector is not None and not self._detector.available(language):
@@ -216,6 +284,9 @@ class DayTimerPlugin(Plugin):
 
         watchers = (
             (self.config.auto_detect, lambda value: self.ctx.log.info("DayX detect enabled: %s", value)),
+            (self.config.auto_detect, self._sync_detection_streams),
+            (self.config.detection_method, self._sync_detection_streams),
+            (self.config.audio_template_ms, self._reload_audio_template),
             (self.config.language, on_language),
         )
         for item, slot in watchers:
@@ -244,7 +315,12 @@ class DayTimerPlugin(Plugin):
         self.ctx.on_cleanup(lambda: hud.remove_widget(token))
 
     def _on_frame(self, event: FrameCaptured) -> None:
-        if self._calibrating or not self.config.auto_detect.value or self._detector is None:
+        if (
+            self._calibrating
+            or not self.config.auto_detect.value
+            or self.config.detection_method.value == "audio"
+            or self._detector is None
+        ):
             return
         region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if region is None:
@@ -275,9 +351,35 @@ class DayTimerPlugin(Plugin):
             *result.scores,
         )
         if result.day is not None:
-            self._detected_day(result.day)
+            self._last_image_at = event.captured_at
+            self._detected_day(result.day, "image")
 
-    def _detected_day(self, day: int) -> None:
+    def _on_audio(self, event: AudioCaptured) -> None:
+        if (
+            self._audio_detector is None
+            or not self.config.auto_detect.value
+            or self.config.detection_method.value == "image"
+        ):
+            return
+        try:
+            hits = self._audio_detector.feed(event, self.config.audio_threshold.value / 100)
+        except Exception:
+            self._audio_failed("DAY audio detection failed", "audio_detection_failed")
+            return
+        for hit in hits:
+            day = hit.day
+            if (
+                day is None
+                and hit.captured_at > self._last_image_at
+                and self.day in (1, 2)
+                and self.phase == Phase.NIGHT_BOSS
+            ):
+                day = self.day + 1
+            self.ctx.log.debug("DAY bell score: %.3f, day: %s", hit.score, day)
+            if day is not None:
+                self._detected_day(day, "audio")
+
+    def _detected_day(self, day: int, source: str = "image") -> None:
         """Legacy restarts the countdown on every hit, so it effectively starts when the DAY banner fades."""
         if (
             day == self.day
@@ -287,9 +389,13 @@ class DayTimerPlugin(Plugin):
         ):
             self._phase_started = time.monotonic()
             self.ctx.publish(DayStarted(day))
+            if source == "audio" or self._last_detection_source != source:
+                self.ctx.log.info("Day %d refreshed by %s detection.", day, source)
+            self._last_detection_source = source
             return
         self._start_day(day)
-        self.ctx.log.info("Day %d started.", day)
+        self._last_detection_source = source
+        self.ctx.log.info("Day %d started by %s detection.", day, source)
 
     def _calibrate_region(self) -> None:
         """Suspend template matching while the full-screen selector has the event loop."""
@@ -311,6 +417,7 @@ class DayTimerPlugin(Plugin):
 
     def _start_day(self, day: int) -> None:
         self._audio.reset()
+        self._last_detection_source = None
         self.day = day
         self.phase = _initial_phase(day)
         self._phase_started = time.monotonic()
@@ -424,6 +531,15 @@ class DayTimerPlugin(Plugin):
                 self.ctx.tr("settings.auto.content"),
             ),
             ConfigChoiceCard(
+                self.config.detection_method,
+                [
+                    (key, self.ctx.tr(f"settings.detection_method.{key}"))
+                    for key in self.config.detection_method.option.choices
+                ],
+                FluentIcon.CAMERA,
+                self.ctx.tr("settings.detection_method.title"),
+            ),
+            ConfigChoiceCard(
                 self.config.language,
                 [(key, self.ctx.tr(f"settings.language.{key}")) for key in ("chs", "cht", "eng", "jp")],
                 FluentIcon.LANGUAGE,
@@ -466,6 +582,20 @@ class DayTimerPlugin(Plugin):
                 self.ctx.tr("settings.threshold.title"),
                 self.ctx.tr("settings.threshold.content"),
                 formatter=lambda value: f"{value}%",
+            ),
+            ConfigRangeCard(
+                self.config.audio_threshold,
+                FluentIcon.MUSIC,
+                self.ctx.tr("settings.audio_threshold.title"),
+                self.ctx.tr("settings.audio_threshold.content"),
+                formatter=lambda value: f"{value}%",
+            ),
+            ConfigRangeCard(
+                self.config.audio_template_ms,
+                FluentIcon.MUSIC,
+                self.ctx.tr("settings.audio_template.title"),
+                self.ctx.tr("settings.audio_template.content"),
+                formatter=lambda value: f"{value} ms",
             ),
         )
         panel.addSection(basic)

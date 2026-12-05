@@ -13,7 +13,21 @@ hud:
     end: 終了
   boss: DAY {day} - 夜のボス戦 {elapsed}
   day3: DAY {day} - {elapsed}
+diagnostics:
+  audio_template_failed: 鐘のテンプレートを読み込めませんでした。インストールファイルを確認するか、画像検出を使用してください。
+  audio_detection_failed: 鐘の検出を停止しました。検出方式を選び直すか、テンプレート長を変更して再試行できます。詳細はログを確認してください。
 settings:
+  detection_method:
+    title: 検出方式
+    image: 画像
+    audio: 音声
+    both: 画像+音声
+  audio_threshold:
+    title: 鐘の照合しきい値
+    content: 値が高いほど厳密に照合します。
+  audio_template:
+    title: 鐘のテンプレート長
+    content: 鐘の位置を特定するテンプレートの長さです。
   basic:
     title: 基本設定
   auto:

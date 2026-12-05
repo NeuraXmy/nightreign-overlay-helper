@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PyQt6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt, QTime
@@ -15,12 +16,17 @@ from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import GameWindowMonitor
 from nightreign_overlay.core.i18n import Translator
+from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.platforms import PlatformBackend
 from nightreign_overlay.plugin.context import PluginContext
+from nightreign_overlay.plugins.audio_capture.api import AudioCaptureApi
+from nightreign_overlay.plugins.capture.api import CaptureApi, FrameCaptured
 from nightreign_overlay.plugins.day_timer import detector as day_detector
 from nightreign_overlay.plugins.day_timer import plugin as day_timer_plugin
 from nightreign_overlay.plugins.day_timer.api import Phase
+from nightreign_overlay.plugins.day_timer.audio_detector import DayAudioHit
+from nightreign_overlay.plugins.day_timer.config import DayTimerConfig
 from nightreign_overlay.plugins.day_timer.detector import DayDetector
 from nightreign_overlay.plugins.day_timer.plugin import DayTimerPlugin
 from nightreign_overlay.plugins.hud import overlay as hud_overlay
@@ -31,7 +37,12 @@ from nightreign_overlay.plugins.input.plugin import InputPlugin
 from nightreign_overlay.plugins.region import plugin as region_plugin
 from nightreign_overlay.plugins.region.api import RegionApi, RegionTarget
 from nightreign_overlay.plugins.region.plugin import RegionPlugin
-from nightreign_overlay.ui.components import ConfigSwitchCard, MultiButtonSettingCard
+from nightreign_overlay.ui.components import (
+    ConfigChoiceCard,
+    ConfigRangeCard,
+    ConfigSwitchCard,
+    MultiButtonSettingCard,
+)
 from nightreign_overlay.ui.overlay import OverlayManager
 from tests.support.paths import PROJECT_ROOT
 from tests.support.qt import delete_qobjects
@@ -376,28 +387,139 @@ def test_detection_refreshes_banner_start_and_restarts_a_new_expedition(
 ) -> None:
     plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
     with caplog.at_level(logging.INFO):
-        plugin._detected_day(1)
+        plugin._detected_day(1, "image")
         clock[0] += 1
-        plugin._detected_day(1)  # Banner still visible: the countdown restarts silently.
+        plugin._detected_day(1, "image")  # Banner still visible: the countdown restarts silently.
     assert plugin._phase_started == clock[0]
-    assert caplog.messages.count("Day 1 started.") == 1
+    assert caplog.messages.count("Day 1 started by image detection.") == 1
 
     # A later DAY I (a new expedition on the same day number) starts over like the legacy app.
     clock[0] += 600
     plugin._update_timer()
     assert plugin.phase == Phase.SECOND_CIRCLE_STABLE
     with caplog.at_level(logging.INFO):
-        plugin._detected_day(1)
+        plugin._detected_day(1, "image")
     assert plugin.phase == Phase.FIRST_CIRCLE_STABLE
-    assert caplog.messages.count("Day 1 started.") == 2
+    assert caplog.messages.count("Day 1 started by image detection.") == 2
 
 
-def test_settings_page_offers_manual_adjust_buttons(
+def test_upgraded_settings_open_both_streams_and_release_on_mode_change(store, qapp, monkeypatch):
+    class Stream:
+        def __init__(self):
+            self.owners = set()
+
+        def acquire_stream(self, owner):
+            self.owners.add(owner)
+
+        def release_stream(self, owner):
+            self.owners.discard(owner)
+
+    store.bind(DayTimerConfig, "plugins.day_timer").language.set("eng")
+    plugin, _ = _timer_plugin(store, _TEMPLATES.parent, monkeypatch)
+    image, audio = Stream(), Stream()
+    plugin.ctx.services.register(CaptureApi, image)
+    plugin.ctx.services.register(AudioCaptureApi, audio)
+    plugin._watch_config()
+    try:
+        assert plugin.config.detection_method.value == "both"
+        assert plugin.config.language.value == "eng"
+        plugin._sync_detection_streams()
+        assert image.owners == audio.owners == {plugin.id}
+        plugin.config.detection_method.set("audio")
+        assert not image.owners and audio.owners == {plugin.id}
+        plugin.config.detection_method.set("image")
+        assert image.owners == {plugin.id} and not audio.owners
+        plugin.config.auto_detect.set(False)
+        assert not image.owners and not audio.owners
+    finally:
+        plugin.on_deactivate()
+        plugin.ctx.release()
+        delete_qobjects(plugin)
+
+
+def test_later_audio_or_image_detection_overwrites_the_timer(store, qapp, tmp_path, monkeypatch, caplog):
+    plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
+    state = [DayAudioHit(1, 0.8, clock[0])]
+    plugin._audio_detector = SimpleNamespace(feed=lambda *_args: state)
+    plugin._detector = SimpleNamespace(
+        detect=lambda *_args, **_kwargs: SimpleNamespace(
+            day=1,
+            scores=(0.3, 1.0, 1.0),
+            seconds=0.0,
+        )
+    )
+    plugin.ctx.services.register(RegionApi, SimpleNamespace(region=lambda _key: QRect(0, 0, 1, 1)))
+    image = QImage(1, 1, QImage.Format.Format_RGB32)
+    caplog.set_level(logging.INFO)
+    try:
+        plugin._on_audio(None)
+        assert plugin.day == 1 and plugin._phase_started == clock[0]
+        clock[0] += 0.5
+        plugin._on_frame(FrameCaptured(image, clock[0]))
+        assert plugin.day == 1 and plugin._phase_started == clock[0]
+        clock[0] += 0.5
+        state[:] = [DayAudioHit(2, 0.8, clock[0])]
+        plugin._on_audio(None)
+        assert plugin.day == 2 and plugin._phase_started == clock[0]
+        assert "Day 1 started by audio detection." in caplog.messages
+        assert "Day 1 refreshed by image detection." in caplog.messages
+        assert "Day 2 started by audio detection." in caplog.messages
+    finally:
+        plugin.on_deactivate()
+        plugin.ctx.release()
+        delete_qobjects(plugin)
+
+
+def test_audio_detection_error_disables_only_audio(store, qapp, tmp_path, monkeypatch, caplog):
+    plugin, _ = _timer_plugin(store, tmp_path, monkeypatch)
+    notices = []
+    released = []
+    plugin.ctx.subscribe(DiagnosticNotice, notices.append)
+    plugin._audio_stream = SimpleNamespace(release_stream=released.append)
+
+    def fail(*_args):
+        raise RuntimeError("DSP failure")
+
+    plugin._audio_detector = SimpleNamespace(feed=fail)
+    plugin._detector = SimpleNamespace(
+        detect=lambda *_args, **_kwargs: SimpleNamespace(day=1, scores=(0.3, 1.0, 1.0), seconds=0.0)
+    )
+    plugin.ctx.services.register(RegionApi, SimpleNamespace(region=lambda _key: QRect(0, 0, 1, 1)))
+    try:
+        plugin._on_audio(None)
+        plugin._on_audio(None)
+        assert released == [plugin.id]
+        assert len(notices) == 1 and "钟声识别已停止" in notices[0].content
+        assert "DSP failure" in caplog.text
+        plugin._on_frame(FrameCaptured(QImage(1, 1, QImage.Format.Format_RGB32), 1000))
+        assert plugin.day == 1
+    finally:
+        plugin.on_deactivate()
+        plugin.ctx.release()
+        delete_qobjects(plugin)
+
+
+def test_settings_page_shows_detection_options_and_manual_adjust_buttons(
     store: ConfigStore, qapp: QApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plugin, clock = _timer_plugin(store, tmp_path, monkeypatch)
     parent = QWidget()
     panel = plugin.create_settings_widget(parent)
+    detection = next(
+        card for card in panel.findChildren(ConfigChoiceCard) if card.item is plugin.config.detection_method
+    )
+    assert detection.titleLabel.text() == "检测方式"
+    combo = detection.comboBox
+    assert [combo.itemText(index) for index in range(combo.count())] == ["图像", "音频", "图像+音频"]
+    assert combo.currentText() == "图像+音频"
+    audio_cards = {card.item: card for card in panel.findChildren(ConfigRangeCard)}
+    threshold = audio_cards[plugin.config.audio_threshold]
+    assert threshold.titleLabel.text() == "钟声匹配阈值"
+    assert threshold.contentLabel.text() == "分数越高，匹配要求越严格。"
+    template = audio_cards[plugin.config.audio_template_ms]
+    assert template.titleLabel.text() == "钟声模板长度"
+    assert template.contentLabel.text() == "调整用于钟声定位的模板时长。"
+
     cards = [card for card in panel.findChildren(MultiButtonSettingCard)]
     assert len(cards) == 1
     buttons = {button.text(): button for button in cards[0].findChildren(QPushButton)}

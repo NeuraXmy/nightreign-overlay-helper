@@ -161,6 +161,7 @@ class InputPlugin(Plugin):
             self._mouse_listener.start()
         except Exception:
             self.ctx.log.exception("Could not start keyboard/mouse input")
+            self._stop_listeners()
             self._notify_input_unavailable(InputDevice.KEYBOARD, InputDevice.MOUSE)
         self._start_joystick_polling()
 

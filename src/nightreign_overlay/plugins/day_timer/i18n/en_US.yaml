@@ -13,7 +13,21 @@ hud:
     end: ends
   boss: DAY {day} - Night boss {elapsed}
   day3: DAY {day} - {elapsed}
+diagnostics:
+  audio_template_failed: Could not load the bell templates. Check the installation files or use image detection.
+  audio_detection_failed: Bell detection stopped. Switch detection modes or adjust the template length to retry. See the log for details.
 settings:
+  detection_method:
+    title: Detection method
+    image: Image
+    audio: Audio
+    both: Image + audio
+  audio_threshold:
+    title: Bell match threshold
+    content: Higher values require a closer match.
+  audio_template:
+    title: Bell template length
+    content: Length of the template used to locate the bell.
   basic:
     title: Basic
   auto:

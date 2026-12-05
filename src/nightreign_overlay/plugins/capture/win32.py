@@ -13,6 +13,8 @@ from pathlib import Path
 from PyQt6 import sip
 from PyQt6.QtGui import QImage
 
+from nightreign_overlay.platforms.windows_processes import process_image_name, window_pid
+
 
 class _ImageBuffer(ctypes.Structure):
     _fields_ = [
@@ -152,50 +154,6 @@ def find_window_by_title(title: str, accept: Callable[[int], bool] | None = None
     return matches[0] if matches else None
 
 
-def _configure_process_apis() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
-    """Declare process-query signatures (handles must be pointer-sized) and return the DLLs."""
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
-    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
-    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-    kernel32.OpenProcess.restype = wintypes.HANDLE
-    kernel32.QueryFullProcessImageNameW.argtypes = [
-        wintypes.HANDLE,
-        wintypes.DWORD,
-        wintypes.LPWSTR,
-        ctypes.POINTER(wintypes.DWORD),
-    ]
-    kernel32.QueryFullProcessImageNameW.restype = wintypes.BOOL
-    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
-    kernel32.CloseHandle.restype = wintypes.BOOL
-    return user32, kernel32
-
-
-def _process_image_name(pid: int) -> str | None:
-    """Executable file name of ``pid`` (``None`` without permission or when it exited)."""
-    _user32, kernel32 = _configure_process_apis()
-    process = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not process:
-        return None
-    try:
-        size = wintypes.DWORD(32768)
-        path = ctypes.create_unicode_buffer(size.value)
-        if not kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size)):
-            return None
-        return path.value.replace("\\", "/").rsplit("/", 1)[-1]
-    finally:
-        kernel32.CloseHandle(process)
-
-
-def _window_pid(hwnd: int) -> int:
-    user32, _kernel32 = _configure_process_apis()
-    pid = wintypes.DWORD()
-    if not user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)):
-        return 0
-    return int(pid.value)
-
-
 def _is_game_window(hwnd: int) -> bool:
     """Only accept a visible, non-minimized window owned by nightreign.exe.
 
@@ -209,51 +167,11 @@ def _is_game_window(hwnd: int) -> bool:
         function.restype = wintypes.BOOL
     if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
         return False
-    pid = _window_pid(hwnd)
+    pid = window_pid(hwnd)
     if not pid:
         return False
-    image = _process_image_name(pid)
+    image = process_image_name(pid)
     return image is not None and image.casefold() == "nightreign.exe"
-
-
-def list_window_processes() -> list[tuple[str, str]]:
-    """Enumerate processes owning a visible top-level window as ``(title, image name)``.
-
-    One window per process (the topmost one), skipping tool windows and this process, sorted by
-    image name — the source of the manual capture-process picker (e.g. PS Remote Play streaming).
-    """
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    user32.IsWindowVisible.argtypes = [wintypes.HWND]
-    user32.IsWindowVisible.restype = wintypes.BOOL
-    user32.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
-    user32.GetWindowLongW.restype = ctypes.c_long
-    user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
-    user32.GetWindowTextLengthW.restype = ctypes.c_int
-    user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-    user32.GetWindowTextW.restype = ctypes.c_int
-    current_pid = os.getpid()
-    windows: dict[int, tuple[str, str]] = {}
-
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-    def callback(hwnd: int, _lparam: int) -> bool:
-        pid = _window_pid(hwnd)
-        if not pid or pid == current_pid or pid in windows:
-            return True
-        if not user32.IsWindowVisible(hwnd) or user32.GetWindowLongW(hwnd, -20) & 0x00000080:
-            return True  # WS_EX_TOOLWINDOW
-        length = user32.GetWindowTextLengthW(hwnd)
-        if length <= 0:
-            return True
-        buffer = ctypes.create_unicode_buffer(length + 1)
-        user32.GetWindowTextW(hwnd, buffer, length + 1)
-        image = _process_image_name(pid) or ""
-        windows[pid] = (buffer.value, image)
-        return True
-
-    user32.EnumWindows.argtypes = [type(callback), wintypes.LPARAM]
-    user32.EnumWindows.restype = wintypes.BOOL
-    user32.EnumWindows(callback, 0)
-    return sorted(windows.values(), key=lambda entry: (entry[1].casefold(), entry[0].casefold()))
 
 
 def find_hwnd_by_process(image_name: str) -> int | None:
@@ -283,10 +201,10 @@ def find_hwnd_by_process(image_name: str) -> int | None:
             return True  # hidden or WS_EX_TOOLWINDOW
         if user32.GetWindowTextLengthW(hwnd) <= 0:
             return True
-        pid = _window_pid(hwnd)
+        pid = window_pid(hwnd)
         if not pid or pid == current_pid:
             return True
-        name = _process_image_name(pid)
+        name = process_image_name(pid)
         if name and name.casefold() == target:
             matches.append(int(hwnd))
         return True

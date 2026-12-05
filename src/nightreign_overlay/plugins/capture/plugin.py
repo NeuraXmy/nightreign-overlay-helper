@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 from PyQt6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QApplication, QWidget
-from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushButton, SettingCard
+from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition
 
 from nightreign_overlay.core.game_window import ForegroundPolicy
 from nightreign_overlay.core.i18n import tr as core_tr
@@ -44,6 +44,7 @@ from nightreign_overlay.ui.components import (
     SettingSection,
     SettingsPanel,
 )
+from nightreign_overlay.ui.components.process_picker import ProcessSettingCard
 
 if TYPE_CHECKING:
     from nightreign_overlay.plugins.capture.win32 import Manager
@@ -74,29 +75,6 @@ def _crop_game_window_16_9(rect: QRect) -> QRect | None:
         return QRect(rect.x() + (rect.width() - width) // 2, rect.y(), width, rect.height())
     height = round(rect.width() / _GAME_WINDOW_ASPECT)
     return QRect(rect.x(), rect.y() + (rect.height() - height) // 2, rect.width(), height)
-
-
-class _ProcessSettingCard(SettingCard):
-    """Setting card with one button whose label shows the currently pinned capture process."""
-
-    def __init__(
-        self,
-        icon,
-        title: str,
-        content: str,
-        on_click: Callable[[], None],
-        label_for: Callable[[str], str],
-        parent=None,
-    ) -> None:
-        super().__init__(icon, title, content, parent)
-        self._label_for = label_for
-        self.button = PushButton(self)
-        self.button.clicked.connect(on_click)
-        self.hBoxLayout.addWidget(self.button, 0, Qt.AlignmentFlag.AlignRight)
-        self.hBoxLayout.addSpacing(16)
-
-    def refresh(self, process: str) -> None:
-        self.button.setText(self._label_for(process))
 
 
 class _CaptureService(CaptureApi):
@@ -247,18 +225,6 @@ class CapturePlugin(Plugin):
             )
             return
         regions.save_region(_GAME_WINDOW_REGION, normalized)
-
-    def _pick_process(self) -> None:
-        from nightreign_overlay.plugins.capture.process_picker import ProcessPickerDialog
-
-        dialog = ProcessPickerDialog(
-            QApplication.activeWindow(), current=self.config.process.value, tr=self.ctx.tr
-        )
-        if not dialog.exec():
-            return
-        process = dialog.selected_process()
-        self.config.process.set(process)
-        self.ctx.log.info("Capture process set to %s", process or "(auto detect)")
 
     def _on_capture_settings_changed(self, _value: object = None) -> None:
         self._invalidate()
@@ -444,19 +410,9 @@ class CapturePlugin(Plugin):
     def create_settings_widget(self, parent: QWidget) -> QWidget:
         panel = SettingsPanel(parent)
         section = SettingSection(self.ctx.tr("settings.title"))
-        process_card = _ProcessSettingCard(
-            FluentIcon.APPLICATION,
-            self.ctx.tr("settings.process.title"),
-            self.ctx.tr("settings.process.content"),
-            self._pick_process,
-            lambda process: (
-                self.ctx.tr("settings.process.current", process=process)
-                if process
-                else self.ctx.tr("settings.process.auto")
-            ),
+        process_card = ProcessSettingCard(
+            self.config.process, self.ctx.tr, self.ctx.tr("settings.process.content")
         )
-        self.config.process.valueChanged.connect(process_card.refresh)
-        process_card.refresh(self.config.process.value)
         mode_card = ConfigChoiceCard(
             self.config.mode,
             [(mode, self.ctx.tr(f"settings.mode.{mode}")) for mode in self.config.mode.option.choices],

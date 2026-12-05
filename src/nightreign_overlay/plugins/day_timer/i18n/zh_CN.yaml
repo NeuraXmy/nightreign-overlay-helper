@@ -13,7 +13,21 @@ hud:
     end: 缩圈结束
   boss: "DAY {day} - 夜晚BOSS战 {elapsed}"
   day3: "DAY {day} - {elapsed}"
+diagnostics:
+  audio_template_failed: 无法加载钟声模板。可检查安装文件，或先使用图像检测。
+  audio_detection_failed: 钟声识别已停止。可重新选择检测方式或调整模板长度以重试，详情见日志。
 settings:
+  detection_method:
+    title: 检测方式
+    image: 图像
+    audio: 音频
+    both: 图像+音频
+  audio_threshold:
+    title: 钟声匹配阈值
+    content: 分数越高，匹配要求越严格。
+  audio_template:
+    title: 钟声模板长度
+    content: 调整用于钟声定位的模板时长。
   basic:
     title: 基本设置
   auto:

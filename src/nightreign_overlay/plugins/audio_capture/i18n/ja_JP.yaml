@@ -1,0 +1,30 @@
+﻿plugin:
+  name: 音声キャプチャ
+  description: 自動検出用にゲーム音声を取得します。
+settings:
+  title: 音声キャプチャ
+  mode: キャプチャ方式
+  modes:
+    process: 特定のプロセスをキャプチャ
+    endpoint: 特定のデバイスをキャプチャ
+  process:
+    title: 音声キャプチャ対象プロセス
+    auto: 自動検出
+    current: "現在：{process}"
+    dialog_title: 音声キャプチャ対象プロセスを選択
+    dialog_hint: ゲーム音声を出力するウィンドウを選択してください
+    confirm: OK
+    cancel: キャンセル
+  endpoint_title: 出力デバイス
+  default_endpoint: システムの既定デバイス
+  missing_endpoint: 保存したデバイスを利用できません
+  preview: 監視状態
+diagnostics:
+  unsupported: このシステムでは現在のキャプチャ方式を利用できません。キャプチャ方式を変更してください。
+  failed: 音声キャプチャに失敗したため再試行します。一般設定で監視状態を、ログで原因を確認できます。
+status:
+  inactive: 停止中
+  waiting: 音源を待機中
+  running: キャプチャ中
+  unsupported: このシステムでは利用できません
+  error: 失敗しました。再試行を待機中

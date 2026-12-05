@@ -1,0 +1,30 @@
+﻿plugin:
+  name: 音频采集
+  description: 捕获游戏音频，供自动检测使用。
+settings:
+  title: 音频采集
+  mode: 采集方式
+  modes:
+    process: 采集特定进程
+    endpoint: 采集特定设备
+  process:
+    title: 音频采集进程
+    auto: 自动检测
+    current: "当前：{process}"
+    dialog_title: 选择音频采集进程
+    dialog_hint: 选择提供游戏音频的窗口
+    confirm: 确定
+    cancel: 取消
+  endpoint_title: 输出设备
+  default_endpoint: 系统默认设备
+  missing_endpoint: 已保存的设备当前不可用
+  preview: 监听状态
+diagnostics:
+  unsupported: 当前采集方式在此系统不可用，请更换采集方式。
+  failed: 音频采集失败，程序会重试。可在通用设置查看监听状态，在日志查看原因。
+status:
+  inactive: 未采集
+  waiting: 等待音频源
+  running: 采集中
+  unsupported: 系统不支持此采集方式
+  error: 采集失败，等待重试

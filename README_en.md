@@ -14,7 +14,7 @@ The current version is developed on [`main`](https://github.com/NeuraXmy/nightre
 
 ## Features
 
-- **Circle Timer**: Recognizes the DAY I / DAY II / DAY III banner at the start of each day and shows a circle countdown in the overlay. You can also start timing manually with shortcuts.
+- **Circle Timer**: Recognizes the DAY I / DAY II / DAY III banner or the sound that plays when it appears, then shows a circle countdown in the overlay. You can also start timing manually with shortcuts.
 - **Rain Exposure Timer**: Periodically checks the HP bar color in screenshots. When the rain exposure color appears, a countdown shows the time before heavy damage begins; it stops when the normal color returns.
 - **Ultimate Art Timer**: Shows the remaining active duration when you press the in-game Ultimate Art key and the Art icon lights up. Supports Duchess, Recluse, Executor, Revenant, and Scholar.
 - **Status Buildup Timer**: Detects status buildup meters and displays the attack power stacks from the Dreglord relic effect and the countdown to the next check.
@@ -102,7 +102,7 @@ The [documentation index](docs/INDEX.md) covers the project overview, architectu
 
 ## Safety Statement
 
-This is a standalone application, not a game mod or plugin. Recognition relies primarily on screenshots and image analysis. It does not read or write game process memory, modify game data or files, inject code, or change game logic. It reads Steam P2P network packets solely to measure latency, without intercepting or modifying game information. Given how it currently operates, this tool is generally not expected to trigger anti-cheat detection and can be used normally in official online multiplayer. However, any third-party software carries potential risks, and there is no guarantee that anti-cheat systems will never flag it. Please assess these risks yourself and use the tool at your own risk.
+This is a standalone application, not a game mod or plugin. Recognition relies primarily on analysis of game screenshots and audio. It does not read or write game process memory, modify game data or files, inject code, or change game logic. It reads Steam P2P network packets solely to measure latency, without intercepting or modifying game information. Given how it currently operates, this tool is generally not expected to trigger anti-cheat detection and can be used normally in official online multiplayer. However, any third-party software carries potential risks, and there is no guarantee that anti-cheat systems will never flag it. Please assess these risks yourself and use the tool at your own risk.
 
 ## Acknowledgments
 

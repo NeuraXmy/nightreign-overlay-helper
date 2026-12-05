@@ -200,9 +200,9 @@ def test_calibrate_color_only_updates_the_current_image_mode(
 
     fakes.capture.hdr = False
     fakes.region.samples = None
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.DEBUG):
         plugin._calibrate_color()
-    assert "align hp color setting canceled" in caplog.messages
+    assert "HP color calibration canceled" in caplog.messages
     assert plugin.config.not_in_rain_hls.value is None
 
 

@@ -1,0 +1,30 @@
+﻿plugin:
+  name: Audio capture
+  description: Captures game audio for automatic detection.
+settings:
+  title: Audio capture
+  mode: Capture method
+  modes:
+    process: Capture a specific process
+    endpoint: Capture a specific device
+  process:
+    title: Audio capture process
+    auto: Auto-detect
+    current: "Current: {process}"
+    dialog_title: Choose audio capture process
+    dialog_hint: Pick the window that provides the game audio
+    confirm: OK
+    cancel: Cancel
+  endpoint_title: Output device
+  default_endpoint: System default device
+  missing_endpoint: Saved device unavailable
+  preview: Monitoring status
+diagnostics:
+  unsupported: This capture method is unavailable on this system. Select another method.
+  failed: Audio capture failed and will retry. Check Monitoring status in General Settings and see the log for details.
+status:
+  inactive: Inactive
+  waiting: Waiting for audio source
+  running: Capturing
+  unsupported: Capture method unavailable on this system
+  error: Capture failed, retrying

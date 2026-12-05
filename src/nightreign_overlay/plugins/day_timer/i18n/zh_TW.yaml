@@ -13,7 +13,21 @@ hud:
     end: 縮圈結束
   boss: DAY {day} - 夜晚BOSS戰 {elapsed}
   day3: DAY {day} - {elapsed}
+diagnostics:
+  audio_template_failed: 無法載入鐘聲範本。可檢查安裝檔案，或先使用影像偵測。
+  audio_detection_failed: 鐘聲辨識已停止。可重新選擇偵測方式或調整範本長度以重試，詳情見記錄。
 settings:
+  detection_method:
+    title: 偵測方式
+    image: 影像
+    audio: 音訊
+    both: 影像+音訊
+  audio_threshold:
+    title: 鐘聲比對門檻
+    content: 分數越高，比對要求越嚴格。
+  audio_template:
+    title: 鐘聲範本長度
+    content: 調整用來定位鐘聲的範本長度。
   basic:
     title: 基本設定
   auto:
