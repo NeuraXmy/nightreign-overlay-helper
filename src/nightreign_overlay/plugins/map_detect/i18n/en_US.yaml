@@ -63,6 +63,9 @@ settings:
     invalid: Enter a valid map ID
     not_found: Map ID not found
     done: "Map #{id}"
+  keep_game_focus:
+    title: Keep game focus during map interaction
+    content: Clicking buttons inside the overlay won't interrupt game controls. If you run into problems, try turning this off.
   force_display:
     title: Force overlay display
     content: Open the overlay for manual filtering if detection fails. Calibrate the map area first

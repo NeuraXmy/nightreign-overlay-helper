@@ -1085,3 +1085,49 @@ def test_cancel_manual_point_popup_clears_hover_without_changing_choices(maps, m
         assert not button._hovered
     assert not manual.explicit_choices
     manual.close_popup()
+
+
+def test_keep_game_focus_uses_child_panels_and_can_be_switched_off(maps, monkeypatch):
+    plugin, _, manager, _ = maps
+    monkeypatch.setattr(manager.backend, "supports_nonactivating_mouse", True)
+    plugin, _, submitted = _ready(maps, monkeypatch)
+    assert plugin.config.keep_game_focus.value
+    plugin._toggle_manual_filter()
+    manual = plugin._manual_overlay
+    manual.set_map_region(QRect(0, 0, 750, 750))
+    assert all(window._keep_game_focus for window in (plugin._overlay, manual, plugin._controls))
+    assert manual.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+
+    combo = manual.earth_shifting_combo
+    QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+    panel = manual._popup
+    assert panel is not None and not panel.isWindow()
+    assert panel.parentWidget() is manual
+    assert panel.geometry().size() != manual.size()
+    job = _job(plugin)
+    _finish(plugin, job, MapDetectResult(img=job.image, is_full_map=False))
+    assert manual.isVisible() and manual._popup is panel
+    plugin._on_frame(FrameCaptured(solid_image(100, 100, (0, 0, 0)), 1000.0))
+    assert not submitted
+    choices = panel.widget().findChildren(QPushButton)
+    assert [button.text() for button in choices] == [combo.itemText(i) for i in range(combo.count())]
+    QTest.mousePress(choices[0], Qt.MouseButton.LeftButton)
+    assert choices[0].isDown()
+    QTest.mouseRelease(choices[0], Qt.MouseButton.LeftButton)
+    assert combo.currentIndex() == 0
+    assert manual._popup is None
+
+    combo.showPopup()
+    selected = manual._popup.widget().findChildren(QPushButton)[0]
+    assert selected.property("selected")
+    QTest.mouseClick(manual, Qt.MouseButton.LeftButton, pos=QPoint(700, 700))
+    assert manual._popup is None and combo.currentIndex() == 0
+
+    manual.set_recognized_parameters(0, None)
+    point = next(p for p in manual.catalog.named_positions(0) if p.kind == "boss")
+    manual.named_buttons[point].click()
+    assert manual._popup is not None and manual._popup.window() is manual
+    plugin.config.keep_game_focus.set(False)
+    assert manual._popup is None and not combo.inline
+    manual.named_buttons[point].click()
+    assert manual._popup is not None and manual._popup.isWindow()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from nightreign_overlay.core.config import ChoiceOption, ConfigGroup, Option, RangeOption
+from nightreign_overlay.core.config import BoolOption, ChoiceOption, ConfigGroup, Option, RangeOption
 
 
 @dataclass(frozen=True)
@@ -33,6 +33,7 @@ class MapDetectConfig(ConfigGroup):
     poi_algorithm = ChoiceOption("cnn", ("template", "cnn"))
     earth_shifting_algorithm = ChoiceOption("ncc", ("ncc", "template"))
     return_topk = RangeOption(3, 1, 10)
+    keep_game_focus = BoolOption(True)
     english_text_width_percent = RangeOption(50, 10, 100)
     map_pattern_match_interval = RangeOption(2100, 1, 86400)
     fixed_map_overlay_draw_size = Option(

@@ -24,6 +24,11 @@ class PlatformBackend:
     supports_transparent_overlay: bool = False
     #: Whether this platform offers the optional CPU scheduling setting.
     supports_cpu_scheduling: bool = False
+    supports_nonactivating_mouse: bool = False
+
+    def nonactivating_mouse_result(self, event_type: bytes, address: int) -> int | None:
+        """Handle native mouse activation while still delivering the click."""
+        return None
 
     def configure_cpu_scheduling(self, efficiency_only: bool) -> CpuSchedulingState:
         """Apply the requested scheduling for the current process at startup, if available."""

@@ -63,6 +63,9 @@ settings:
     invalid: 請輸入有效的地圖 ID
     not_found: 找不到該地圖 ID
     done: "地圖 #{id}"
+  keep_game_focus:
+    title: 互動時保持遊戲焦點
+    content: 開啟後，點擊懸浮窗內的按鈕時不會中斷遊戲操作。若遇到問題，可以嘗試關閉。
   force_display:
     title: 強制顯示懸浮窗
     content: 無法辨識時可強制開啟懸浮窗進行手動篩選；仍須先標定地圖區域

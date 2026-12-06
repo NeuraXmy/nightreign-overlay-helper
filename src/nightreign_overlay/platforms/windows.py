@@ -15,6 +15,8 @@ _HWND_TOPMOST = wintypes.HWND(-1)
 _SWP_NOSIZE = 0x0001
 _SWP_NOMOVE = 0x0002
 _SWP_NOACTIVATE = 0x0010
+_WM_MOUSEACTIVATE = 0x0021
+_MA_NOACTIVATE = 3
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)  # type: ignore[attr-defined]
 _shell32 = ctypes.WinDLL("shell32", use_last_error=True)  # type: ignore[attr-defined]
@@ -43,6 +45,16 @@ class WindowsBackend(PlatformBackend):
     supports_foreground_detection = True
     supports_transparent_overlay = True
     supports_cpu_scheduling = True
+    supports_nonactivating_mouse = True
+
+    def nonactivating_mouse_result(self, event_type: bytes, address: int) -> int | None:
+        if (
+            event_type == b"windows_generic_MSG"
+            and address
+            and wintypes.MSG.from_address(address).message == _WM_MOUSEACTIVATE
+        ):
+            return _MA_NOACTIVATE
+        return None
 
     def configure_cpu_scheduling(self, efficiency_only: bool) -> CpuSchedulingState:
         if not efficiency_only:

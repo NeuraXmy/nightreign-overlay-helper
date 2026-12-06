@@ -205,6 +205,7 @@ class OverlayWindow(QWidget):
         self._programmatic_pos: QPoint | None = None
         self._position_ready = False
         self._drag_offset: QPoint | None = None
+        self._keep_game_focus = False
 
         self.setWindowTitle(title)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -289,6 +290,8 @@ class OverlayWindow(QWidget):
                 | Qt.WindowType.WindowTitleHint
                 | Qt.WindowType.WindowStaysOnTopHint
             )
+        if self._keep_game_focus:
+            flags |= Qt.WindowType.WindowDoesNotAcceptFocus
 
         position = self.pos()
         self._applying_mode = True
@@ -301,6 +304,20 @@ class OverlayWindow(QWidget):
             self._applying_mode = False
         self.update_visibility()
         self.update()
+
+    def set_keep_game_focus(self, enabled: bool) -> None:
+        enabled = enabled and self.manager.backend.supports_nonactivating_mouse
+        if enabled != self._keep_game_focus:
+            self._keep_game_focus = enabled
+            self.apply_window_mode()
+
+    def nativeEvent(self, event_type, message):
+        if self._keep_game_focus:
+            result = self.manager.backend.nonactivating_mouse_result(bytes(event_type), int(message))
+            if result is not None:
+                return True, result
+        # Returning false lets Qt dispatch the remaining native messages normally.
+        return False, 0
 
     def reset_position(self) -> None:
         default = self._default_position()

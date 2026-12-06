@@ -39,6 +39,7 @@ from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
     ConfigDoubleSpinCard,
     ConfigRangeCard,
+    ConfigSwitchCard,
     HotkeySettingCard,
     SettingSection,
     SettingsPanel,
@@ -177,6 +178,11 @@ class MapDetectPlugin(Plugin):
             self._overlay, self._manual_overlay, self.ctx.tr, self._callbacks()
         )
         self.ctx.on_cleanup(self._controls.dispose)
+        self.config.keep_game_focus.valueChanged.connect(self._set_keep_game_focus)
+        self.ctx.on_cleanup(
+            lambda: self.config.keep_game_focus.valueChanged.disconnect(self._set_keep_game_focus)
+        )
+        self._set_keep_game_focus(self.config.keep_game_focus.value)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-detect")
         self.ctx.on_cleanup(self._stop_worker)
         self.ctx.provide(MapRecognitionApi, _RecognitionService(self))
@@ -217,6 +223,11 @@ class MapDetectPlugin(Plugin):
             self._executor.shutdown(wait=True, cancel_futures=True)
         self._executor = self._detector = None
         self._busy = False
+
+    def _set_keep_game_focus(self, enabled: bool) -> None:
+        for window in (self._overlay, self._manual_overlay, self._controls):
+            if window is not None:
+                window.set_keep_game_focus(enabled)
 
     def _callbacks(self) -> dict[str, Any]:
         return {
@@ -639,6 +650,9 @@ class MapDetectPlugin(Plugin):
                 self._region = QRect(region)
                 if self._manual_overlay is not None:
                     self._manual_overlay.set_map_region(self._region)
+            if self._manual_overlay is not None and self._manual_overlay.inline_choices_open:
+                # Desktop capture can include the choice panel over the map.
+                return
         if region != self._region:
             self._region = QRect(region) if region is not None else None
             self._request_match()
@@ -875,6 +889,12 @@ class MapDetectPlugin(Plugin):
                 )
             )
         elif job.stage == "check":
+            if (
+                self._manual_filtering
+                and self._manual_overlay is not None
+                and self._manual_overlay.inline_choices_open
+            ):
+                return
             full_map = bool(result.is_full_map)
             if full_map != self._current_is_full_map:
                 self._current_is_full_map = full_map
@@ -1015,6 +1035,16 @@ class MapDetectPlugin(Plugin):
         )
         force_display.button.clicked.connect(self._toggle_force_display)
         self._force_display_text_changed.connect(force_display.button.setText)
+        manager = self.ctx.services.get(OverlayManager)
+        if manager is not None and manager.backend.supports_nonactivating_mouse:
+            basic.addCards(
+                ConfigSwitchCard(
+                    self.config.keep_game_focus,
+                    FluentIcon.GLOBE,
+                    self.ctx.tr("settings.keep_game_focus.title"),
+                    self.ctx.tr("settings.keep_game_focus.content"),
+                )
+            )
         basic.addCards(
             force_display,
             ConfigRangeCard(
