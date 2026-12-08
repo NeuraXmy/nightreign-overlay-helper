@@ -255,7 +255,9 @@ class DayTimerPlugin(Plugin):
         was_loaded = self._audio_detector is not None
         try:
             self._audio_detector = DayAudioDetector(
-                self.ctx.resource("audio_templates", "reference.npz"), self.config.audio_template_ms.value
+                self.ctx.resource("audio_templates", "reference.npz"),
+                self.config.audio_template_ms.value,
+                verifier_model=self.ctx.resource("audio_templates", "bell_verifier.onnx"),
             )
         except Exception:
             self._audio_failed("DAY audio templates could not be loaded", "audio_template_failed")

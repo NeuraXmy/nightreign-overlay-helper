@@ -20,6 +20,7 @@ REQUIRED_RUNTIME_FILES = (
     "bin/NightreignCaptureProbe.exe",
     "bin/NightreignAudioCapture.exe",
     "_internal/nightreign_overlay/plugins/day_timer/audio_templates/reference.npz",
+    "_internal/nightreign_overlay/plugins/day_timer/audio_templates/bell_verifier.onnx",
     "bin/amd64/KernelTraceControl.dll",
     "bin/amd64/msdia140.dll",
     "README.md",

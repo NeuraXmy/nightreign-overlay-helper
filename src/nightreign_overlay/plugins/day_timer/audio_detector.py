@@ -9,9 +9,21 @@ import cv2
 import numpy as np
 
 from nightreign_overlay.plugins.audio_capture.api import AUDIO_SAMPLE_RATE, AudioCaptured
+from nightreign_overlay.plugins.day_timer.bell_verifier import (
+    CONTEXT_FRAMES,
+    FRAME_SAMPLES,
+    LOOKAHEAD_SAMPLES,
+    BellVerifier,
+)
 
 RATE = 3000
 BATCH = 1290
+DIRECT_THRESHOLD = 0.50
+_WAVE_GATE = 0.22
+_SIDE_GATE = 0.26
+_CANCELLATION_RATIO = 0.85
+_CANDIDATE_SPACING = 90
+_STEREO_HISTORY = 2 * AUDIO_SAMPLE_RATE
 HISTORY = 7 * RATE
 REFERENCE_START = 300  # Samples before the 250 ms reference in the bundled asset.
 FEATURE_STEP = 60
@@ -50,7 +62,7 @@ class DayAudioHit:
 
 
 class DayAudioDetector:
-    def __init__(self, asset: Path, template_ms: int) -> None:
+    def __init__(self, asset: Path, template_ms: int, verifier_model: Path | None = None) -> None:
         with np.load(asset, allow_pickle=False) as data:
             reference = data["bell"]
             self._features = data["features"]
@@ -75,6 +87,9 @@ class DayAudioDetector:
         self._dft_input[0, : len(template)] = template[::-1] / norm
         self._kernel = cv2.dft(self._dft_input)
         self._dft_output = np.empty_like(self._dft_input)
+        self._verifier = (
+            BellVerifier(verifier_model) if verifier_model is not None and template_ms == 250 else None
+        )
         self.reset()
 
     def reset(self) -> None:
@@ -88,10 +103,18 @@ class DayAudioDetector:
         self._history = np.empty(0, np.float32)
         self._processed = 0
         self._last_hit = -RATE
+        self._enhanced = None
+        self._previous_side = 0.0
+        self._side_pending = np.empty(0, np.float32)
+        self._side_overlap = np.zeros(self._size - 1, np.float32)
+        self._stereo = np.empty((0, 2), np.float32)
+        self._candidates: list[tuple[int, float]] = []
 
     def feed(self, event: AudioCaptured, threshold: float) -> list[DayAudioHit]:
-        if event.stream_id != self._stream:
+        enhanced = self._verifier is not None and threshold == DIRECT_THRESHOLD
+        if event.stream_id != self._stream or enhanced != self._enhanced:
             self.reset()
+            self._enhanced = enhanced
             self._stream = event.stream_id
             self._started_at = event.captured_at
         data = np.concatenate((self._remainder, event.samples)) if len(self._remainder) else event.samples
@@ -100,36 +123,104 @@ class DayAudioDetector:
         self._remainder = data[size:].copy()
         if size == 0:
             return []
-        pcm = cv2.resize(data[:size], (1, size // 4), interpolation=cv2.INTER_AREA).ravel()
-        filtered = pcm.copy()
-        filtered[0] -= 0.85 * self._previous
-        filtered[1:] -= 0.85 * pcm[:-1]
-        self._previous = float(pcm[-1])
-        pcm = pcm.reshape(-1, 4).mean(axis=1)
-        filtered = filtered.reshape(-1, 4).mean(axis=1)
-        self._history = np.concatenate((self._history, pcm))
+        if enhanced:
+            down = cv2.resize(data[:size], (2, size // 4), interpolation=cv2.INTER_AREA)
+            pcm = (down[:, 0] + down[:, 1]) * np.float32(0.5)
+            side = down[:, 0] - down[:, 1]
+            filtered_side, self._previous_side = self._emphasize(side, self._previous_side)
+            self._side_pending = np.concatenate((self._side_pending, filtered_side))
+            self._stereo = np.concatenate((self._stereo, data[:size]))
+        else:
+            pcm = cv2.resize(data[:size], (1, size // 4), interpolation=cv2.INTER_AREA).ravel()
+            self._candidates.clear()
+        filtered, self._previous = self._emphasize(pcm, self._previous)
+        self._history = np.concatenate((self._history, pcm.reshape(-1, 4).mean(axis=1)))
         pending = np.concatenate((self._pending, filtered))
+        history_at = self._processed + len(pending) - len(self._history)
         detections: list[DayAudioHit] = []
         for start in range(0, len(pending) - BATCH + 1, BATCH):
             block = np.concatenate((self._filtered, pending[start : start + BATCH]))
             scores = self._match(block)
-            first_eligible = max(0, max(0, self._last_hit + RATE) - self._processed + self._size - 1)
-            eligible = scores[first_eligible:]
+            first = max(0, self._last_hit + RATE, self._processed - self._size + 1)
+            first += self._size - 1 - self._processed
+            eligible = scores[first:]
             if eligible.size:
-                index = first_eligible + int(eligible.argmax())
+                index = first + int(eligible.argmax())
                 score = float(scores[index])
                 if score >= threshold:
                     position = self._processed + index - self._size + 1
-                    self._last_hit = position
-                    loc = len(self._history) - len(pending) + start + index - self._size + 1
-                    detections.append(
-                        DayAudioHit(self._classify(loc), score, self._started_at + position / RATE)
-                    )
+                    detections.append(self._hit(position, score, history_at))
+            if enhanced:
+                side_block = np.concatenate((self._side_overlap, self._side_pending[start : start + BATCH]))
+                self._side_overlap = side_block[BATCH:]
+                if scores.max() < threshold:
+                    self._screen(scores, block, side_block)
             self._filtered = block[BATCH:]
             self._processed += BATCH
-        self._pending = pending[len(pending) // BATCH * BATCH :].copy()
+        consumed = len(pending) // BATCH * BATCH
+        self._pending = pending[consumed:].copy()
+        if enhanced:
+            self._side_pending = self._side_pending[consumed:].copy()
+            detections.extend(self._verify_candidates(history_at))
         self._history = self._history[-(HISTORY + len(self._pending)) :].copy()
         return detections
+
+    @staticmethod
+    def _emphasize(pcm: np.ndarray, previous: float) -> tuple[np.ndarray, float]:
+        filtered = pcm.copy()
+        filtered[0] -= 0.85 * previous
+        filtered[1:] -= 0.85 * pcm[:-1]
+        return filtered.reshape(-1, 4).mean(axis=1), float(pcm[-1])
+
+    def _hit(self, position: int, score: float, history_at: int) -> DayAudioHit:
+        self._last_hit = position
+        return DayAudioHit(self._classify(position - history_at), score, self._started_at + position / RATE)
+
+    def _screen(self, scores: np.ndarray, mid: np.ndarray, side: np.ndarray) -> None:
+        offset = self._processed - self._size + 1
+        start = max(0, -offset)
+        candidates = self._peaks(scores[start:], offset + start, _WAVE_GATE)
+        if np.dot(side, side) >= 4 * _CANCELLATION_RATIO * np.dot(mid, mid):
+            side_scores = self._match(side)[start:]
+            for position, score in self._peaks(side_scores, offset + start, _SIDE_GATE):
+                if all(abs(position - prior) > _CANDIDATE_SPACING for prior, _ in candidates):
+                    candidates.append((position, score))
+        self._candidates.extend(sorted(candidates))
+
+    @staticmethod
+    def _peaks(scores: np.ndarray, offset: int, gate: float) -> list[tuple[int, float]]:
+        peaks = []
+        for index in (int(scores.argmax()), int(scores.argmin())):
+            score = abs(float(scores[index]))
+            position = offset + index
+            if score >= gate and all(abs(position - prior) > _CANDIDATE_SPACING for prior, _ in peaks):
+                peaks.append((position, score))
+        return peaks
+
+    def _verify_candidates(self, history_at: int) -> list[DayAudioHit]:
+        assert self._verifier is not None
+        end = (self._processed + len(self._pending)) * (AUDIO_SAMPLE_RATE // RATE)
+        stereo_at = end - len(self._stereo)
+        waiting = []
+        hits = []
+        for position, score in self._candidates:
+            if position < self._last_hit + RATE:
+                continue
+            if end < position * (AUDIO_SAMPLE_RATE // RATE) + LOOKAHEAD_SAMPLES:
+                waiting.append((position, score))
+                continue
+            center = round(position * 100 / RATE)
+            first_frame = max(0, center - CONTEXT_FRAMES)
+            first_sample = max(0, first_frame * FRAME_SAMPLES - 32)
+            if first_sample >= stereo_at and self._verifier.confirm(
+                self._stereo[first_sample - stereo_at : min(end, (center + 52) * FRAME_SAMPLES) - stereo_at],
+                center,
+                first_frame,
+            ):
+                hits.append(self._hit(position, score, history_at))
+        self._candidates = waiting
+        self._stereo = self._stereo[-_STEREO_HISTORY:].copy()
+        return hits
 
     def _match(self, block: np.ndarray) -> np.ndarray:
         size = self._size

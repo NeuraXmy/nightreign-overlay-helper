@@ -73,7 +73,8 @@ assert all(record.state == PluginState.INACTIVE for record in manager.records())
 assert all(record.plugin is not None for record in manager.records())
 plugins = PACKAGE_DIR / "plugins"
 days = DayDetector(plugins / "day_timer/templates")
-DayAudioDetector(plugins / "day_timer/audio_templates/reference.npz", 250)
+audio_assets = plugins / "day_timer/audio_templates"
+DayAudioDetector(audio_assets / "reference.npz", 250, verifier_model=audio_assets / "bell_verifier.onnx")
 assert all(days.available(language) for language in LANGUAGES)
 assert not ArtDetector(plugins / "art_timer/icons").missing()
 assert len(DebuffDetector(plugins / "debuff_timer/icons").templates) == 40

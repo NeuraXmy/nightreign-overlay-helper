@@ -46,8 +46,9 @@ def main() -> None:
     plugins = PACKAGE_DIR / "plugins"
     if len(DebuffDetector(plugins / "debuff_timer/icons").templates) != 40:
         raise RuntimeError("Status meter icon templates are incomplete")
+    assets = plugins / "day_timer/audio_templates"
     for length in (125, 250, 400):
-        DayAudioDetector(plugins / "day_timer/audio_templates/reference.npz", length)
+        DayAudioDetector(assets / "reference.npz", length, verifier_model=assets / "bell_verifier.onnx")
     for cue in BUNDLED_CUES.values():
         if not cue.path.is_file() or cue.path.stat().st_size == 0:
             raise RuntimeError(f"Missing bundled voice: {cue.filename}")
