@@ -169,16 +169,6 @@ jobs:
             "release/${RELEASE_TAG}-sources.zip" \
             --notes-file "$notes" "${args[@]}"
 
-  sync-gitee:
-    name: Mirror release to Gitee
-    needs: [build-windows, publish-release]
-    if: needs.build-windows.outputs.prerelease == 'false'
-    uses: ./.github/workflows/sync-gitee.yml
-    with:
-      tag: ${{ github.ref_name }}
-    secrets:
-      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
-
   sync-cnb:
     name: Mirror release through CNB cloud build
     needs: [build-windows, publish-release]

@@ -1,4 +1,4 @@
-# 手动发布与三站同步
+# 手动发布
 
 当 GitHub Actions 无法运行，或需要为已有 Release 补镜像时使用本流程。命令从仓库根目录执行，
 示例使用 Windows PowerShell。发布行为以当前检出的 [发布 workflow](../../../.github/workflows/release-windows.yml)、
@@ -7,10 +7,8 @@
 
 ## 发布范围与凭据
 
-**手动发布默认覆盖 GitHub、Gitee、CNB，包括开发版；发布前确认本次实际的目标站点。**
-如果明确只发布 GitHub 和 CNB，依次执行第 1、2、3、5、6 节，跳过第 4 节；
-不读取或设置 Gitee 凭据，不触发 Gitee workflow，不创建 Gitee tag 或 Release。
-当前 tag 自动发布 workflow 仍只自动同步正式版；若手动发布只选部分站点，不应让自动发布代替手动流程。
+**从 v1.0.7 起，手动发布覆盖 GitHub 和 CNB，包括开发版。** 依次执行第 1、2、3、5、6 节。
+第 4 节仅用于维护 Gitee 的历史版本。当前 tag 自动发布 workflow 只自动同步正式版到 CNB。
 
 | 站点 | 附件 | 正文与渠道 |
 | --- | --- | --- |
@@ -163,7 +161,7 @@ gh release create $tag "$assets/$runtime" "$assets/$sources" --verify-tag --titl
 
 没有独立说明文件时，自动流程会生成提交说明并追加程序／源码下载提示；手动发布应先准备等价说明文件。
 
-## 4. 同步 Gitee
+## 4. 补同步 Gitee 历史版本
 
 优先复用 [`sync-gitee.yml`](../../../.github/workflows/sync-gitee.yml) 的手动入口，
 指定本次 tag、`diagnostic=false`，并等待成功。Actions 不可用时本地执行同一脚本：
