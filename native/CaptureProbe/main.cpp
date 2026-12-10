@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -392,6 +393,21 @@ FrameValidation validate(const ImageBuffer& image, const Options& o) {
             median_luma(image, step, cx + radius / 2, cy),
             median_luma(image, step, cx + radius * 2, cy)};
 }
+void log_attempt(const std::string& mode, int phase, int attempt, double elapsed,
+                 const ImageBuffer& image, const char* outcome, const FrameValidation* score = nullptr) {
+    std::ostringstream line;
+    line << "[CaptureProbe] mode=" << mode << " phase=" << phase % 2 << " attempt=" << attempt
+         << " elapsed_ms=" << std::fixed << std::setprecision(3) << elapsed
+         << " outcome=" << outcome << " width=" << image.width << " height=" << image.height
+         << " channels=" << image.channels << " stride=" << image.step;
+    if (score) {
+        line << " left_luma=" << score->left << " right_luma=" << score->right << " sky_luma=" << score->sky
+             << " marker_contrast=" << score->marker_contrast(phase)
+             << " bright_minus_sky=" << score->bright_against_sky(phase)
+             << " dark_minus_sky=" << score->dark_against_sky(phase);
+    }
+    std::cerr << line.str() + '\n';
+}
 int self_test() {
     // Deterministic validator regression without a desktop or GPU (also run during release builds).
     Options o; o.width = 640; o.height = 480;
@@ -448,6 +464,9 @@ void benchmark(HWND window, const Options& o, State& state) {
     std::vector<Result> results;
     try {
         CaptureLibrary api; api.load(o.dll);
+        std::cerr << "[CaptureProbe] min_marker_contrast=" << MinimumMarkerContrast
+                  << " max_dark_minus_sky=" << SkyTolerance << " sampling_window_ms=" << SamplingWindow.count()
+                  << " retry_interval_ms=" << RetryInterval.count() << '\n';
         const std::array<const char*, 6> modes = {"gdi", "framepool", "dxgi_desktop_dup", "dxgi_desktop_dup_window", "printwindow", "screendc"};
         for (size_t method = 0; method < modes.size(); ++method) {
             if (state.stop) throw std::runtime_error("Test window closed");
@@ -455,6 +474,7 @@ void benchmark(HWND window, const Options& o, State& state) {
             int phase = static_cast<int>(method) * 2;
             try {
                 set_phase(state, phase);
+                std::cerr << "[CaptureProbe] connecting mode=" << r.mode << '\n';
                 CaptureManager manager{api, api.create(window, uint64_t{1} << method)};
                 if (!manager.value || !api.connect(manager.value)) throw std::runtime_error("Capture connection failed");
                 // Connection already warms up the native backend. Count the first matching
@@ -464,20 +484,33 @@ void benchmark(HWND window, const Options& o, State& state) {
                     set_phase(state, phase);
                     auto deadline = Clock::now() + SamplingWindow;
                     size_t target = static_cast<size_t>(pattern + 1) * 3;
+                    int attempt = 0;
                     do {
                         if (state.stop) throw std::runtime_error("Test window closed");
                         ImageBuffer image{}; auto started = Clock::now();
                         bool captured = api.capture(manager.value, &image) != 0;
                         auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
+                        ++attempt;
                         if (captured) {
-                            auto score = validate(image, o);
-                            if (score.matches(phase)) {
+                            FrameValidation score{};
+                            try {
+                                score = validate(image, o);
+                            } catch (const std::runtime_error&) {
+                                log_attempt(r.mode, phase, attempt, elapsed, image, "invalid_image_layout");
+                                throw;
+                            }
+                            bool accepted = score.matches(phase);
+                            log_attempt(r.mode, phase, attempt, elapsed, image,
+                                        accepted ? "accepted" : "marker_mismatch", &score);
+                            if (accepted) {
                                 int contrast = score.marker_contrast(phase);
                                 r.min_marker_contrast = r.samples.empty()
                                     ? contrast : std::min(r.min_marker_contrast, contrast);
                                 r.samples.push_back(elapsed);
                                 continue;
                             }
+                        } else {
+                            log_attempt(r.mode, phase, attempt, elapsed, image, "capture_failed");
                         }
                         std::this_thread::sleep_for(RetryInterval);
                     } while (r.samples.size() < target && Clock::now() < deadline);
@@ -485,6 +518,8 @@ void benchmark(HWND window, const Options& o, State& state) {
                 }
                 r.valid = true;
             } catch (const std::exception& error) { r.error = error.what(); }
+            std::cerr << "[CaptureProbe] finished mode=" << r.mode << " samples=" << r.samples.size()
+                      << " valid=" << r.valid << " error=" << r.error << '\n';
             // Each manager dies before the next method: never duplicate an output twice in this process.
             results.push_back(r); report(o, results, false);
         }
