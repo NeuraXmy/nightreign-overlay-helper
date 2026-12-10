@@ -11,10 +11,13 @@ controls:
   previous: 上一个
   next: 下一个
 manual_filter:
+  map_id: 地图 ID
   title: 手动筛选
   earth_shifting: 特殊地形
   unselected: 未选择
-  nightlord: BOSS
+  nightlord: 夜王
+  or_select_directly: 或者直接选择
+  filter_hint: 点击+号按钮并填入实际的据点类型与Boss以进行筛选
   all_nightlords: 所有
   auto_recognize: 自动识别
   empty: 空

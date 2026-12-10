@@ -173,6 +173,7 @@ class MapDetectPlugin(Plugin):
         self._manual_overlay.poiChoiceChanged.connect(self._on_manual_poi_choice)
         self._manual_overlay.autoRecognizeRequested.connect(self._request_manual_auto_recognition)
         self._manual_overlay.applyRequested.connect(self._apply_manual_candidates)
+        self._manual_overlay.mapIdSelected.connect(self._apply_manual_candidates)
         self.ctx.on_cleanup(self._manual_overlay.dispose)
         self._controls = MapControlsOverlay(
             self._overlay, self._manual_overlay, self.ctx.tr, self._callbacks()
@@ -325,6 +326,7 @@ class MapDetectPlugin(Plugin):
             self._manual_catalog = ManualFilterCatalog.load(self.ctx.language)
         self._manual_overlay.set_catalog(self._manual_catalog)
         self._manual_overlay.reset_selection()
+        self._rematch_manual_filter()
         self._manual_overlay.set_map_region(self._region)
         # The manual filter must be visible immediately while the entry
         # recognition runs in the background.
@@ -344,14 +346,10 @@ class MapDetectPlugin(Plugin):
         QTimer.singleShot(150, lambda: self._capture_manual_entry(revision))
 
     def _capture_manual_entry(self, revision: int) -> None:
-        if not self._manual_filtering or revision != self._manual_revision or self._region is None:
-            if (
-                self._manual_filtering
-                and revision == self._manual_revision
-                and self._manual_overlay is not None
-            ):
-                self._manual_overlay.show_select_earth_shifting()
-            self._finish_manual_entry_recognition()
+        if not self._manual_filtering or revision != self._manual_revision:
+            return
+        if self._manual_overlay is not None and self._manual_overlay.map_id_choices_open:
+            QTimer.singleShot(150, lambda: self._capture_manual_entry(revision))
             return
         current_region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if current_region is None or current_region != self._region:
@@ -366,10 +364,12 @@ class MapDetectPlugin(Plugin):
         )
 
     def _on_manual_entry_frame(self, frame: FrameCaptured | None, revision: int, region: QRect) -> None:
+        if not self._manual_filtering or revision != self._manual_revision:
+            return
         self._manual_capture_in_progress = False
         if self._manual_overlay is not None:
             self._manual_overlay.set_capture_hidden(False)
-        if frame is None or not self._manual_filtering or revision != self._manual_revision:
+        if frame is None:
             if self._manual_overlay is not None:
                 self._manual_overlay.show_select_earth_shifting()
             self._finish_manual_entry_recognition()
@@ -408,9 +408,8 @@ class MapDetectPlugin(Plugin):
         self._manual_filtering = False
         self._stability.reset()
         self._manual_auto_in_flight = False
-        self._manual_capture_in_progress = False
+        self._finish_manual_entry_recognition()
         if self._manual_overlay is not None:
-            self._manual_overlay.set_capture_hidden(False)
             self._manual_overlay.set_auto_recognizing(None)
             self._manual_overlay.close_popup()
             self._manual_overlay.hide_overlay()
@@ -424,12 +423,11 @@ class MapDetectPlugin(Plugin):
             return
         self._manual_revision += 1
         self._manual_auto_in_flight = False
+        if self._manual_entry_recognition:
+            self._finish_manual_entry_recognition()
         self._manual_overlay.clear_poi_choices()
         self._manual_overlay.refresh_positions()
-        if self._manual_overlay.earth_shifting is None:
-            self._manual_overlay.show_select_earth_shifting()
-        else:
-            self._rematch_manual_filter()
+        self._rematch_manual_filter()
 
     def _on_manual_poi_choice(self, pos: Position | NamedPoint, choice: PoiChoice) -> None:
         if not self._manual_filtering or self._manual_overlay is None:
@@ -445,16 +443,20 @@ class MapDetectPlugin(Plugin):
         if not self._manual_filtering or overlay is None or catalog is None:
             return
         earth_shifting = overlay.earth_shifting
+        candidates = catalog.candidates(earth_shifting, overlay.nightlord, overlay.explicit_choices)
         if earth_shifting is None:
             overlay.set_filter_state(overlay.explicit_choices, {})
+            overlay.set_candidate_ids([pattern.id for pattern in candidates])
             overlay.show_select_earth_shifting()
             return
-        candidates = catalog.candidates(earth_shifting, overlay.nightlord, overlay.explicit_choices)
         if not candidates:
             self._manual_revision += 1
             self._manual_auto_in_flight = False
             overlay.clear_poi_choices()
             overlay.refresh_positions()
+            overlay.set_candidate_ids(
+                [pattern.id for pattern in catalog.candidates(earth_shifting, overlay.nightlord, {})]
+            )
             overlay.show_no_match()
             return
         if len(candidates) == 1:
@@ -466,15 +468,20 @@ class MapDetectPlugin(Plugin):
             overlay.explicit_choices,
         )
         overlay.set_filter_state(overlay.explicit_choices, inferred)
+        overlay.set_candidate_ids([pattern.id for pattern in candidates])
         overlay.show_candidate_count(len(candidates), len(candidates) <= _MANUAL_APPLY_LIMIT)
 
-    def _apply_manual_candidates(self) -> None:
+    def _apply_manual_candidates(self, map_id: int | None = None) -> None:
         overlay = self._manual_overlay
         catalog = self._manual_catalog
-        if not self._manual_filtering or overlay is None or catalog is None or overlay.earth_shifting is None:
+        if not self._manual_filtering or overlay is None or catalog is None:
             return
         candidates = catalog.candidates(overlay.earth_shifting, overlay.nightlord, overlay.explicit_choices)
-        if 0 < len(candidates) <= _MANUAL_APPLY_LIMIT:
+        if map_id is not None:
+            pattern = next((pattern for pattern in candidates if pattern.id == map_id), None)
+            if pattern is not None:
+                self._finish_manual_filter([pattern], overlay.nightlord)
+        elif overlay.earth_shifting is not None and 0 < len(candidates) <= _MANUAL_APPLY_LIMIT:
             self._finish_manual_filter(candidates, overlay.nightlord)
 
     def _request_manual_auto_recognition(self, pos: Position) -> None:
@@ -650,7 +657,9 @@ class MapDetectPlugin(Plugin):
                 self._region = QRect(region)
                 if self._manual_overlay is not None:
                     self._manual_overlay.set_map_region(self._region)
-            if self._manual_overlay is not None and self._manual_overlay.inline_choices_open:
+            if self._manual_overlay is not None and (
+                self._manual_overlay.inline_choices_open or self._manual_overlay.map_id_choices_open
+            ):
                 # Desktop capture can include the choice panel over the map.
                 return
         if region != self._region:
@@ -753,6 +762,8 @@ class MapDetectPlugin(Plugin):
         self._pending_job = None
         if job.generation != self._generation or self._overlay is None:
             return
+        if job.stage.startswith("entry_") and job.manual_revision != self._manual_revision:
+            return
         current_region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if current_region is None or current_region.getRect() != job.region:
             if job.stage.startswith("entry_"):
@@ -808,8 +819,12 @@ class MapDetectPlugin(Plugin):
                     self._manual_overlay.show_select_earth_shifting()
                 self._finish_manual_entry_recognition()
             else:
-                if self._manual_overlay is not None:
+                if self._manual_overlay is not None and self._manual_catalog is not None:
                     self._manual_overlay.set_recognized_parameters(result.earth_shifting, None)
+                    candidates = self._manual_catalog.candidates(
+                        result.earth_shifting, None, self._manual_overlay.explicit_choices
+                    )
+                    self._manual_overlay.set_candidate_ids([pattern.id for pattern in candidates])
                 self._submit(
                     _Job(
                         self._generation,
@@ -892,7 +907,7 @@ class MapDetectPlugin(Plugin):
             if (
                 self._manual_filtering
                 and self._manual_overlay is not None
-                and self._manual_overlay.inline_choices_open
+                and (self._manual_overlay.inline_choices_open or self._manual_overlay.map_id_choices_open)
             ):
                 return
             full_map = bool(result.is_full_map)

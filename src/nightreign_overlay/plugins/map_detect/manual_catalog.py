@@ -83,7 +83,7 @@ class ManualFilterCatalog:
             image = poi_cate_info[key].base_image
             digest = hashlib.md5(repr(image.size).encode() + image.tobytes()).digest()
             self._group_of[key] = groups.setdefault(digest, key)
-        self._pools: dict[tuple[int, int | None], list[MapPattern]] = {}
+        self._pools: dict[tuple[int | None, int | None], list[MapPattern]] = {}
 
     @classmethod
     def load(cls, language: str) -> ManualFilterCatalog:
@@ -130,13 +130,13 @@ class ManualFilterCatalog:
 
     # Queries ------------------------------------------------------------------------------------
 
-    def _pool(self, earth_shifting: int, nightlord: int | None) -> list[MapPattern]:
+    def _pool(self, earth_shifting: int | None, nightlord: int | None) -> list[MapPattern]:
         key = (earth_shifting, nightlord)
         if key not in self._pools:
             self._pools[key] = [
                 pattern
                 for pattern in self.info.patterns
-                if pattern.earth_shifting == earth_shifting
+                if (earth_shifting is None or pattern.earth_shifting == earth_shifting)
                 and (nightlord is None or pattern.nightlord == nightlord)
             ]
         return self._pools[key]
@@ -179,7 +179,7 @@ class ManualFilterCatalog:
 
     def candidates(
         self,
-        earth_shifting: int,
+        earth_shifting: int | None,
         nightlord: int | None,
         explicit: Mapping[Position | NamedPoint, PoiChoice],
         exclude: Position | NamedPoint | None = None,

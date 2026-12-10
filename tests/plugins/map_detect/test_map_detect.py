@@ -367,6 +367,7 @@ def test_manual_filter_mode_hides_map_blocks_detection_and_toggles_from_controls
     assert controls.candidate_group.isHidden() and controls.crystal_group.isHidden()
     assert not controls.recognize.isEnabled()
     assert manual.status_label.text() == plugin.ctx.tr("manual_filter.recognizing_entry")
+    assert manual.filter_hint.isHidden()
     assert "color: white" in manual.status_label.styleSheet()
     assert manual.layout().contentsMargins().top() == 10
     assert manual.layout().contentsMargins().left() == 10
@@ -400,6 +401,9 @@ def test_manual_filter_mode_hides_map_blocks_detection_and_toggles_from_controls
     assert manual.earth_shifting == 4 and len(changed) == 1
     expected_candidates = len(plugin._manual_catalog.candidates(4, None, {}))
     assert manual.status_label.text() == f"剩余候选地图数量：{expected_candidates}"
+    assert manual.filter_hint.isVisible()
+    assert manual.filter_hint.text() == "点击+号按钮并填入实际的据点类型与Boss以进行筛选"
+    assert manual.filter_hint.geometry().bottom() < manual.status_label.geometry().top()
     assert "color: white" in manual.status_label.styleSheet()
     visible_position = next(button for button in manual.position_buttons.values() if not button.isHidden())
     visible_position.click()
@@ -490,9 +494,110 @@ def test_manual_poi_constraints_converge_or_reset_without_losing_filters(maps, m
     assert plugin._manual_filtering and not manual.explicit_choices
     assert manual.status_label.isVisible()
     assert manual.status_label.text() == "筛选为空，请重新设置"
+    assert manual.filter_hint.isHidden()
     assert "#ff4242" in manual.status_label.styleSheet()
     assert manual.earth_shifting == 0 and manual.nightlord == 0
     assert plugin._manual_revision == revision + 1
+
+
+@pytest.mark.parametrize("keep_game_focus", [False, True])
+def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_game_focus):
+    plugin, fakes, manager, _ = maps
+    monkeypatch.setattr(manager.backend, "supports_nonactivating_mouse", True)
+    plugin.config.keep_game_focus.set(keep_game_focus)
+    plugin, _, submitted = _ready(maps, monkeypatch)
+    fakes.region.regions[_REGION] = QRect(0, 0, 320, 320)
+    plugin._current_is_full_map = True
+    plugin._toggle_manual_filter()
+    manual = plugin._manual_overlay
+    catalog = plugin._manual_catalog
+    combo = manual.map_id_combo
+
+    def assert_ids(earth_shifting, nightlord):
+        expected = sorted(
+            p.id
+            for p in catalog.info.patterns
+            if (earth_shifting is None or p.earth_shifting == earth_shifting)
+            and (nightlord is None or p.nightlord == nightlord)
+        )
+        assert combo.isEnabled()
+        assert [combo.itemData(i) for i in range(combo.count())] == expected
+
+    assert_ids(None, None)
+    manual.nightlord_combo.setCurrentIndex(1)
+    assert_ids(None, 0)
+    manual.nightlord_combo.setCurrentIndex(0)
+    manual.earth_shifting_combo.setCurrentIndex(0)
+    assert_ids(0, None)
+    manual.nightlord_combo.setCurrentIndex(1)
+    initial = catalog.candidates(0, 0, {})
+    assert len(initial) > 5
+    assert_ids(0, 0)
+    assert combo.geometry().top() > manual.nightlord_combo.geometry().bottom()
+    assert combo.geometry().right() < manual.width()
+    first_row = manual.layout().itemAt(0).layout()
+    for i in range(1, 4):
+        assert first_row.itemAt(i).geometry().left() - first_row.itemAt(i - 1).geometry().right() == 9
+    assert manual.filter_hint.isVisible() and not manual.filter_hint.wordWrap()
+
+    QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+    panel = manual._popup
+    assert panel.isWindow() != keep_game_focus
+    grid = panel.widget().layout()
+    assert grid.columnCount() == 2 and grid.rowCount() > 1
+    assert panel.verticalScrollBar().maximum() > 0
+    last_button = grid.itemAt(grid.count() - 1).widget()
+    panel.ensureWidgetVisible(last_button)
+    assert panel.viewport().rect().contains(last_button.mapTo(panel.viewport(), last_button.rect().center()))
+    if keep_game_focus:
+        assert panel.parentWidget() is manual
+        assert manual.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
+        QTest.mouseClick(manual, Qt.MouseButton.LeftButton, pos=QPoint(10, 200))
+    else:
+        # Qt sends outside mouse events to the popup while it holds the mouse grab.
+        QTest.mouseClick(panel.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(-10, 40))
+    assert manual._popup is None and not panel.isVisible()
+    assert plugin._manual_filtering and not submitted
+
+    target = initial[0]
+    for pos in catalog.positions(0, 0):
+        choice = PoiChoice(*catalog.value(target, pos))
+        remaining = catalog.candidates(0, 0, {pos: choice})
+        if 1 < len(remaining) < len(initial):
+            break
+    else:
+        pytest.fail("Expected a POI choice that narrows the real map pool")
+    plugin._on_manual_poi_choice(pos, choice)
+    expected_ids = sorted(p.id for p in remaining)
+    assert [combo.itemData(i) for i in range(combo.count())] == expected_ids
+    excluded_id = next(p.id for p in initial if p.id not in expected_ids)
+    manual.mapIdSelected.emit(excluded_id)
+    assert plugin._manual_filtering
+
+    QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+    grid = manual._popup.widget().layout()
+    assert [grid.itemAt(i).widget().text() for i in range(grid.count())] == list(map(str, expected_ids))
+    choice_button = grid.itemAtPosition(0, 1).widget()
+    QTest.mouseClick(choice_button, Qt.MouseButton.LeftButton)
+    assert not plugin._manual_filtering and manual._popup is None
+    assert submitted[-1].stage == "draw" and submitted[-1].pattern_ids == (expected_ids[1],)
+
+    plugin._toggle_manual_filter()
+    assert_ids(None, None)
+    revision = plugin._manual_revision
+    QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
+    plugin._capture_manual_entry(revision)
+    assert manual.map_id_choices_open and not plugin._manual_capture_in_progress
+    first_button = manual._popup.widget().layout().itemAtPosition(0, 0).widget()
+    assert first_button.text() == "0"
+    QTest.mouseClick(first_button, Qt.MouseButton.LeftButton)
+    assert not plugin._manual_filtering
+    assert submitted[-1].stage == "draw" and submitted[-1].pattern_ids == (0,)
+
+    plugin._toggle_manual_filter()
+    plugin._capture_manual_entry(revision)
+    assert plugin._manual_entry_recognition
+    assert_ids(None, None)
 
 
 def test_manual_apply_now_draws_up_to_five_candidates_sorted_by_id(maps, monkeypatch):

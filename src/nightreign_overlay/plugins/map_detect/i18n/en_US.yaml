@@ -11,10 +11,13 @@ controls:
   previous: Previous
   next: Next
 manual_filter:
+  map_id: Map ID
   title: Manual filter
   earth_shifting: Shifting Earth
   unselected: Not selected
-  nightlord: BOSS
+  nightlord: Nightlord
+  or_select_directly: Or select directly
+  filter_hint: Click the + buttons and set the actual stronghold types and bosses to filter the maps.
   all_nightlords: All
   auto_recognize: Auto detect
   empty: Empty

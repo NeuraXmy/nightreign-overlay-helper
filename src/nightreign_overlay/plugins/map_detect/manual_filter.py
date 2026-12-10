@@ -48,14 +48,36 @@ from nightreign_overlay.ui.overlay import OverlayConfig, OverlayManager, Overlay
 
 
 class _FilterCombo(QComboBox):
-    inlineRequested = pyqtSignal()
+    choicesRequested = pyqtSignal()
     inline = False
+    columns = 1
 
     def showPopup(self) -> None:
-        if self.inline:
-            self.inlineRequested.emit()
+        if not self.isEnabled():
+            return
+        if self.inline or self.columns > 1:
+            self.choicesRequested.emit()
         else:
             super().showPopup()
+
+    def wheelEvent(self, event) -> None:
+        if self.columns > 1:
+            event.ignore()
+        else:
+            super().wheelEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if self.columns > 1 and event.key() in (
+            Qt.Key.Key_Up,
+            Qt.Key.Key_Down,
+            Qt.Key.Key_Home,
+            Qt.Key.Key_End,
+            Qt.Key.Key_PageUp,
+            Qt.Key.Key_PageDown,
+        ):
+            self.showPopup()
+            return
+        super().keyPressEvent(event)
 
 
 class _PointButton(QPushButton):
@@ -115,6 +137,7 @@ class ManualFilterOverlay(OverlayWindow):
     poiChoiceChanged = pyqtSignal(object, object)
     autoRecognizeRequested = pyqtSignal(object)
     applyRequested = pyqtSignal()
+    mapIdSelected = pyqtSignal(int)
 
     def __init__(
         self,
@@ -155,17 +178,24 @@ class ManualFilterOverlay(OverlayWindow):
             self.nightlord_combo.addItem(name, nightlord)
         self.nightlord_combo.currentIndexChanged.connect(self._on_nightlord_changed)
 
+        self.map_id_combo = _FilterCombo(self)
+        self.map_id_combo.columns = 2
+        self.map_id_combo.setPlaceholderText(tr("manual_filter.map_id"))
+        self.map_id_combo.setAccessibleName(tr("manual_filter.map_id"))
+        self.map_id_combo.setEnabled(False)
+        self._combos = (self.earth_shifting_combo, self.nightlord_combo, self.map_id_combo)
+
         combo_style = (
             "QComboBox { color: white; background: rgba(53, 69, 87, 235);"
             " border: 1px solid #92bde3; border-radius: 4px; padding: 2px 24px 2px 8px; }"
             "QComboBox:hover { background: rgba(72, 102, 129, 245); }"
+            "QComboBox:disabled { color: #a9b3bc; border-color: #687f96; }"
             "QComboBox QAbstractItemView { color: white; background: #354557;"
             " selection-background-color: #486681; }"
         )
-        self.earth_shifting_combo.setStyleSheet(combo_style)
-        self.nightlord_combo.setStyleSheet(combo_style)
-        for combo in (self.earth_shifting_combo, self.nightlord_combo):
-            combo.inlineRequested.connect(lambda combo=combo: self._show_combo_choices(combo))
+        for combo in self._combos:
+            combo.setStyleSheet(combo_style)
+            combo.choicesRequested.connect(lambda combo=combo: self._show_combo_choices(combo))
 
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
@@ -174,15 +204,29 @@ class ManualFilterOverlay(OverlayWindow):
         row.addWidget(self.earth_shifting_combo)
         row.addWidget(QLabel(tr("manual_filter.nightlord"), self))
         row.addWidget(self.nightlord_combo)
+        row.addStretch(1)
+
+        map_id_row = QHBoxLayout()
+        map_id_row.setContentsMargins(0, 0, 0, 0)
+        map_id_row.setSpacing(8)
+        map_id_row.addWidget(QLabel(tr("manual_filter.or_select_directly"), self))
+        map_id_row.addWidget(self.map_id_combo)
+        map_id_row.addStretch(1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(10, 10, 6, 6)
         layout.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         layout.addLayout(row)
+        layout.addLayout(map_id_row)
         layout.addStretch(1)
 
         self.status_label = QLabel("", self)
         self.status_label.hide()
+        self.filter_hint = QLabel(tr("manual_filter.filter_hint"), self)
+        self.filter_hint.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.filter_hint.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.filter_hint.setStyleSheet("color: #e5edf5; background: rgba(0, 0, 0, 150); padding: 3px;")
+        self.filter_hint.hide()
         self.apply_button = QPushButton(tr("manual_filter.apply_now"), self)
         self.apply_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -271,6 +315,14 @@ class ManualFilterOverlay(OverlayWindow):
         self._recognizing_pos = None
         self._refresh_buttons()
 
+    def set_candidate_ids(self, map_ids: Sequence[int]) -> None:
+        if self._popup_anchor is self.map_id_combo:
+            self.close_popup()
+        self.map_id_combo.clear()
+        for map_id in sorted(map_ids):
+            self.map_id_combo.addItem(str(map_id), map_id)
+        self.map_id_combo.setEnabled(self.map_id_combo.count() > 0)
+
     def refresh_positions(self) -> None:
         if self.catalog is None or self.earth_shifting is None:
             self._visible_positions = set()
@@ -289,24 +341,31 @@ class ManualFilterOverlay(OverlayWindow):
         self._show_status(self._tr("manual_filter.recognizing_entry"), "white")
 
     def show_candidate_count(self, count: int, can_apply: bool = False) -> None:
-        self._show_status(self._tr("manual_filter.remaining_candidates", count=count), "white", can_apply)
+        self._show_status(
+            self._tr("manual_filter.remaining_candidates", count=count), "white", can_apply, show_hint=True
+        )
 
     def show_no_match(self) -> None:
         self._show_status(self._tr("manual_filter.no_match"), "#ff4242")
 
-    def _show_status(self, text: str, color: str, can_apply: bool = False) -> None:
+    def _show_status(
+        self, text: str, color: str, can_apply: bool = False, *, show_hint: bool = False
+    ) -> None:
         self.status_label.setText(text)
         self.status_label.setStyleSheet(
             f"color: {color}; background: rgba(0, 0, 0, 150); padding: 3px; font-weight: bold;"
         )
         self.status_label.show()
         self.status_label.raise_()
+        self.filter_hint.setVisible(show_hint)
+        self.filter_hint.raise_()
         self.apply_button.setVisible(can_apply)
         self.apply_button.raise_()
         self._layout_status()
 
     def clear_status(self) -> None:
         self.status_label.hide()
+        self.filter_hint.hide()
         self.apply_button.hide()
 
     # Visibility --------------------------------------------------------------------------------
@@ -337,31 +396,39 @@ class ManualFilterOverlay(OverlayWindow):
     def inline_choices_open(self) -> bool:
         return self._keep_game_focus and self._popup is not None
 
+    @property
+    def map_id_choices_open(self) -> bool:
+        return self._popup_anchor is self.map_id_combo
+
     def set_keep_game_focus(self, enabled: bool) -> None:
         self.close_popup()
         super().set_keep_game_focus(enabled)
-        for combo in (self.earth_shifting_combo, self.nightlord_combo):
+        for combo in self._combos:
             if combo.inline != self._keep_game_focus:
                 combo.hidePopup()
                 combo.inline = self._keep_game_focus
                 combo.setFocusPolicy(Qt.FocusPolicy.NoFocus if combo.inline else Qt.FocusPolicy.WheelFocus)
 
     def hideEvent(self, event) -> None:
-        if self._keep_game_focus:
+        if self._keep_game_focus or self.map_id_choices_open:
             self.close_popup()
         super().hideEvent(event)
 
     # Choices and popup --------------------------------------------------------------------------
 
     def _show_combo_choices(self, combo: _FilterCombo) -> None:
+        def choose(index: int) -> None:
+            if combo is self.map_id_combo:
+                self.mapIdSelected.emit(combo.itemData(index))
+            else:
+                combo.setCurrentIndex(index)
+
         self._show_popup(
             combo,
-            [
-                (combo.itemText(i), None, lambda idx=i: combo.setCurrentIndex(idx))
-                for i in range(combo.count())
-            ],
-            columns=1,
+            [(combo.itemText(i), None, lambda idx=i: choose(idx)) for i in range(combo.count())],
+            columns=combo.columns,
             selected=combo.currentIndex(),
+            scrollable=combo is self.map_id_combo,
         )
 
     def _show_named_popup(self, point: NamedPoint) -> None:
@@ -471,12 +538,13 @@ class ManualFilterOverlay(OverlayWindow):
         *,
         columns: int = 4,
         selected: int = -1,
+        scrollable: bool = False,
     ) -> None:
         self.close_popup()
         if not options:
             return
         inline = self._keep_game_focus
-        popup = QFrame() if inline else QFrame(None, Qt.WindowType.Popup)
+        popup = QFrame() if inline or scrollable else QFrame(None, Qt.WindowType.Popup)
         popup.setStyleSheet(
             "QFrame { background: #263442; border: 1px solid #74899f; }"
             "QPushButton { color: white; background: #3a4d60; border: 1px solid #687f96; padding: 4px; }"
@@ -495,7 +563,7 @@ class ManualFilterOverlay(OverlayWindow):
             button = QPushButton(text or "", popup)
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
-            if inline and columns == 1:
+            if scrollable or (inline and columns == 1):
                 button.setProperty("selected", index == selected)
                 button.setMinimumHeight(24)
             else:
@@ -507,33 +575,38 @@ class ManualFilterOverlay(OverlayWindow):
             grid.addWidget(button, index // columns, index % columns)
         popup.adjustSize()
         self._popup_anchor = anchor
-        if inline:
-            self._show_inline_panel(popup, anchor)
+        if inline or scrollable:
+            self._show_scroll_panel(popup, anchor, inline=inline)
         else:
             popup.move(anchor.mapToGlobal(QPoint(0, anchor.height())))
             self._popup = popup
             popup.installEventFilter(self)
             popup.show()
 
-    def _show_inline_panel(self, contents: QWidget, anchor: QWidget) -> None:
+    def _show_scroll_panel(self, contents: QWidget, anchor: QWidget, *, inline: bool) -> None:
         panel = QScrollArea(self)
+        if not inline:
+            panel.setWindowFlags(Qt.WindowType.Popup)
         panel.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         panel.setWidget(contents)
         panel.setStyleSheet("QScrollArea { background: #263442; border: 0; }")
         size = contents.size()
         bar = panel.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent)
-        width = min(size.width() + (bar if size.height() > self.height() else 0), self.width())
-        height = min(size.height() + (bar if size.width() > width else 0), self.height())
-        panel.setFixedSize(width, height)
         top = anchor.mapTo(self, QPoint())
+        below = top.y() + anchor.height()
+        height_limit = max(1, top.y(), self.height() - below)
+        width = min(size.width() + (bar if size.height() > height_limit else 0), self.width())
+        height = min(size.height() + (bar if size.width() > width else 0), height_limit)
+        panel.setFixedSize(width, height)
         x = max(0, min(top.x(), self.width() - width))
-        y = top.y() + anchor.height()
-        if y + height > self.height():
-            y = max(0, min(top.y() - height, self.height() - height))
-        panel.move(x, y)
+        y = below if below + height <= self.height() else max(0, top.y() - height)
         self._popup = panel
         QApplication.instance().installEventFilter(self)
-        panel.raise_()
+        if inline:
+            panel.move(x, y)
+            panel.raise_()
+        else:
+            panel.move(self.mapToGlobal(QPoint(x, y)))
         panel.show()
 
     def _popup_choice(self, callback: Callable[[], None]) -> None:
@@ -541,16 +614,16 @@ class ManualFilterOverlay(OverlayWindow):
         callback()
 
     def eventFilter(self, watched, event) -> bool:
-        if (
-            self.inline_choices_open
-            and event.type() == QEvent.Type.MouseButtonPress
-            and isinstance(watched, QWidget)
-            and (watched is self or self.isAncestorOf(watched))
-            and watched is not self._popup
-            and not self._popup.isAncestorOf(watched)
-        ):
-            self.close_popup()
-            return True
+        popup = self._popup
+        if popup is not None and (self.inline_choices_open or self.map_id_choices_open):
+            if event.type() == QEvent.Type.MouseButtonPress and isinstance(watched, QWidget):
+                inside = popup.rect().contains(popup.mapFromGlobal(event.globalPosition().toPoint()))
+                in_popup = watched is popup or popup.isAncestorOf(watched)
+                if not (inside and in_popup):
+                    self.close_popup()
+                    return in_popup or watched is self or self.isAncestorOf(watched)
+            if watched is popup and event.type() == QEvent.Type.Hide:
+                self._forget_popup()
         if watched is self._popup and event.type() == QEvent.Type.Hide:
             self._clear_popup_hover()
         return super().eventFilter(watched, event)
@@ -569,14 +642,19 @@ class ManualFilterOverlay(OverlayWindow):
             anchor.update()
         self._popup_anchor = None
 
-    def close_popup(self) -> None:
-        self._clear_popup_hover()
-        if self.inline_choices_open:
+    def _forget_popup(self) -> QWidget | None:
+        if self.inline_choices_open or self.map_id_choices_open:
             QApplication.instance().removeEventFilter(self)
-        if self._popup is not None:
-            popup, self._popup = self._popup, None
-            popup.close()
+        self._clear_popup_hover()
+        popup, self._popup = self._popup, None
+        if popup is not None:
             popup.deleteLater()
+        return popup
+
+    def close_popup(self) -> None:
+        popup = self._forget_popup()
+        if popup is not None:
+            popup.close()
 
     # Rendering and geometry --------------------------------------------------------------------
 
@@ -633,6 +711,7 @@ class ManualFilterOverlay(OverlayWindow):
             button.setToolTip(name or "")
             button.raise_()
         self.status_label.raise_()
+        self.filter_hint.raise_()
         self.apply_button.raise_()
 
     def _apply_control_size(self) -> None:
@@ -650,6 +729,15 @@ class ManualFilterOverlay(OverlayWindow):
                 default=0,
             )
             combo.setFixedSize(max(round(216 * scale), content_width + round(58 * scale)), height)
+        self.map_id_combo.setFont(font)
+        self.map_id_combo.setFixedSize(
+            max(
+                round(120 * scale),
+                self.map_id_combo.fontMetrics().horizontalAdvance(self.map_id_combo.placeholderText())
+                + round(40 * scale),
+            ),
+            height,
+        )
         self._layout_position_buttons()
         self._layout_status()
 
@@ -712,6 +800,15 @@ class ManualFilterOverlay(OverlayWindow):
         x = max(0, self.width() - self.status_label.width() - margin)
         y = max(0, self.height() - self.status_label.height() - margin)
         self.status_label.move(x, y)
+        self.filter_hint.setWordWrap(False)
+        hint_size = self.filter_hint.sizeHint()
+        hint_width = min(hint_size.width(), max(1, self.width() - 2 * margin))
+        wrap_hint = hint_width < hint_size.width()
+        self.filter_hint.setWordWrap(wrap_hint)
+        hint_height = self.filter_hint.heightForWidth(hint_width) if wrap_hint else hint_size.height()
+        self.filter_hint.setGeometry(
+            self.width() - margin - hint_width, max(0, y - hint_height - 2), hint_width, hint_height
+        )
         self.apply_button.adjustSize()
         self.apply_button.setFixedHeight(self.status_label.height())
         self.apply_button.move(
@@ -752,7 +849,7 @@ class ManualFilterOverlay(OverlayWindow):
         )
         ratio = screen.devicePixelRatio() if screen is not None else 1.0
         size = QSize(max(1, int(rect.width() / ratio)), max(1, int(rect.height() / ratio)))
-        if self.inline_choices_open and size != self.base_size:
+        if (self.inline_choices_open or self.map_id_choices_open) and size != self.base_size:
             self.close_popup()
         origin = screen.geometry().topLeft() if screen is not None else QPoint()
         self.set_base_size(size)

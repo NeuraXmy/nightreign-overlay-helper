@@ -11,10 +11,13 @@ controls:
   previous: 前へ
   next: 次へ
 manual_filter:
+  map_id: マップID
   title: 手動絞り込み
   earth_shifting: 地変
   unselected: 未選択
-  nightlord: ボス
+  nightlord: 夜の王
+  or_select_directly: または直接選択
+  filter_hint: ＋ボタンを押し、実際の拠点タイプとボスを指定して絞り込んでください。
   all_nightlords: すべて
   auto_recognize: 自動認識
   empty: なし
