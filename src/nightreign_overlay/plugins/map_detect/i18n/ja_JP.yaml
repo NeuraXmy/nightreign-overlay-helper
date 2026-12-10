@@ -57,6 +57,7 @@ drawing:
   event: 特殊イベント：{name}
 settings:
   browser:
+    all_terrains: すべての地変
     card_title: 指定マップを検索
     browse: 検索
     window_title: 指定マップを検索

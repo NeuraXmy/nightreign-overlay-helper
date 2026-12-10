@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from threading import Event
 
@@ -82,6 +83,39 @@ def _ready(maps, monkeypatch):
     submitted = []
     monkeypatch.setattr(plugin, "_submit", submitted.append)
     return plugin, fakes, submitted
+
+
+def test_browser_filters_ids_without_querying_and_accepts_any_typed_id(maps, monkeypatch):
+    if sys.platform == "darwin":
+        # The offscreen Qt backend has no NSView for qframelesswindow to configure.
+        from qframelesswindow import FramelessWindow
+
+        for method in ("updateFrameless", "setSystemTitleBarButtonVisible", "_updateSystemTitleBar"):
+            monkeypatch.setattr(FramelessWindow, method, lambda *_: None)
+    plugin, _, _, _ = maps
+    plugin._open_browser()
+    browser = plugin._browser
+    queries = []
+    monkeypatch.setattr(browser, "_draw", queries.append)
+    patterns = browser._detector.info.patterns
+    browser.terrain.setCurrentIndex(1)
+    browser.nightlord.setCurrentIndex(1)
+    ids = sorted(
+        p.id
+        for p in patterns
+        if p.earth_shifting == browser.terrain.currentData()
+        and p.nightlord == browser.nightlord.currentData()
+    )
+    assert [browser.map_id.itemData(i) for i in range(browser.map_id.count())] == ids
+    process_events()
+    assert not queries and not browser.input.text()
+    browser.map_id.activated.emit(0)
+    process_events()
+    other = next(p.id for p in patterns if p.id not in ids)
+    browser.input.setText(str(other))
+    browser.input.returnPressed.emit()
+    process_events()
+    assert queries == [ids[0], other]
 
 
 def test_lifecycle_settings_and_resources(maps):

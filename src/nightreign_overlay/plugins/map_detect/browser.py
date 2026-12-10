@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from qfluentwidgets import BodyLabel, FluentWidget, LineEdit, PrimaryPushButton
+from qfluentwidgets import BodyLabel, ComboBox, FluentWidget, LineEdit, PrimaryPushButton
 
 from nightreign_overlay.plugins.map_detect.detector import (
     MapDetector,
@@ -60,6 +60,30 @@ class MapBrowserWindow(FluentWidget):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(10)
+        self._detector = MapDetector(language=language)
+        patterns = self._detector.info.patterns
+        names = self._detector.info.name_dict
+        filters = QHBoxLayout()
+        self.terrain = ComboBox()
+        self.terrain.addItem(tr("settings.browser.all_terrains"))
+        for terrain in sorted({p.earth_shifting for p in patterns}):
+            self.terrain.addItem(names.get(200000 + terrain, str(terrain)), userData=terrain)
+        self.nightlord = ComboBox()
+        self.nightlord.addItem(tr("manual_filter.all_nightlords"))
+        for nightlord in sorted({p.nightlord for p in patterns}):
+            self.nightlord.addItem(names.get(100000 + nightlord, str(nightlord)), userData=nightlord)
+        self.map_id = ComboBox()
+        self.map_id.setMinimumWidth(92)
+        self.map_id.setPlaceholderText(tr("manual_filter.map_id"))
+        self.map_id.setAccessibleName(tr("manual_filter.map_id"))
+        for label, combo in (
+            ("manual_filter.earth_shifting", self.terrain),
+            ("manual_filter.nightlord", self.nightlord),
+        ):
+            filters.addWidget(BodyLabel(tr(label)))
+            filters.addWidget(combo, 1)
+        filters.addWidget(self.map_id)
+        layout.addLayout(filters)
         controls = QHBoxLayout()
         controls.setSpacing(8)
         controls.addWidget(BodyLabel(tr("settings.browser.input_label")))
@@ -82,7 +106,26 @@ class MapBrowserWindow(FluentWidget):
         self.titleBar.raise_()
         self.button.clicked.connect(self.browse)
         self.input.returnPressed.connect(self.browse)
-        self._detector = MapDetector(language=language)
+        self.terrain.currentIndexChanged.connect(self._refresh_ids)
+        self.nightlord.currentIndexChanged.connect(self._refresh_ids)
+        self.map_id.activated.connect(self._browse_selection)
+        self._refresh_ids()
+
+    def _refresh_ids(self) -> None:
+        terrain = self.terrain.currentData()
+        nightlord = self.nightlord.currentData()
+        self.map_id.clear()
+        for pattern in sorted(self._detector.info.patterns, key=lambda p: p.id):
+            if (terrain is None or pattern.earth_shifting == terrain) and (
+                nightlord is None or pattern.nightlord == nightlord
+            ):
+                self.map_id.addItem(str(pattern.id), userData=pattern.id)
+        self.map_id.setCurrentIndex(-1)
+        self.map_id.setEnabled(self.map_id.count() > 0)
+
+    def _browse_selection(self, index: int) -> None:
+        self.input.setText(self.map_id.itemText(index))
+        self.browse()
 
     def browse(self):
         try:

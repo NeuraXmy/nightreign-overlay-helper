@@ -57,6 +57,7 @@ drawing:
   event: 'Special event: {name}'
 settings:
   browser:
+    all_terrains: All terrains
     card_title: Query a specific map
     browse: Query
     window_title: Query a specific map

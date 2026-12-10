@@ -57,6 +57,7 @@ drawing:
   event: 特殊事件：{name}
 settings:
   browser:
+    all_terrains: 所有地形
     card_title: 查詢指定地圖
     browse: 查詢
     window_title: 查詢指定地圖
