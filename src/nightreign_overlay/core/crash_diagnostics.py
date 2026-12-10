@@ -22,7 +22,13 @@ FATAL_LOG_PATTERN = "python-fatal-*.log"
 _FATAL_LOG_LIMIT = 10
 _WINDOWS_EVENT_LIMIT = 20
 _WINDOWS_EVENT_DAYS = 14
-_WINDOWS_ERROR_APPLICATIONS = (f"{APP_ID}.exe", "nightreign.exe", "NightreignP2PHelper.exe")
+_WINDOWS_ERROR_APPLICATIONS = (
+    f"{APP_ID}.exe",
+    "nightreign.exe",
+    "NightreignP2PHelper.exe",
+    "NightreignCaptureProbe.exe",
+    "NightreignAudioCapture.exe",
+)
 _WINDOWS_EVENT_NS = {"e": "http://schemas.microsoft.com/win/2004/08/events/event"}
 _WINDOWS_EVENT_FIELDS = {
     "AppName": "application",

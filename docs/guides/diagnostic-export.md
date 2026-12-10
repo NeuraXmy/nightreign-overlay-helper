@@ -18,9 +18,11 @@
 | `settings.yaml` | 点击导出时的应用和已注册插件设置快照，包含生效的默认值、未落盘的修改、插件开关、截图设置、标定区域和快捷键；不复制原始设置文件里的未知键 |
 | `logs/` | 用户数据目录中的现有日志，包括轮转日志 |
 | `crashes/python-fatal-*.log` | 辅助工具捕获到的致命错误与 Python 线程堆栈；仅导出非空文件 |
-| `crashes/windows-application-errors.json` | Windows 应用日志中最近 14 天最多 20 条相关崩溃摘要；仅含本工具、游戏和联机辅助进程的 Application Error（事件 1000） |
+| `crashes/windows-application-errors.json` | Windows 应用日志中最近 14 天最多 20 条相关崩溃摘要，覆盖本工具、游戏、联机辅助程序、截图探针和音频采集辅助程序的 Application Error（事件 1000） |
 | `debug/` | 当前保留的调试图片与对应 JSON，保留原有子目录结构 |
+| `capture-tests/<时间>-<编号>/` | 每次截图自检当前留存的 `native.log` 和 `report.json`。探针提前退出时，已生成的文件仍会单独收集 |
 | `p2p_helper/identity/` | 联机辅助程序的恢复事务、停止记录、状态、客户端租约、请求与结果 JSON，包含根目录及两个匹配槽；跳过锁和临时文件 |
+| `commendations/` | 独立数据目录下的点赞事务 JSON，用于排查发送结果和冷却状态。常规 Windows 安装的同类记录位于 `p2p_helper/identity/commendations/` |
 | `attachments/001_{filename}` | 用户主动选择的图片，原文件内容保持不变，序号避免同名覆盖 |
 | `manifest.json` | 应用版本、操作系统、Python 版本、导出时间、文件清单及打包时已被清理的文件清单 |
 

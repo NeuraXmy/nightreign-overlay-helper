@@ -37,7 +37,7 @@ def create_diagnostic_archive(
     *,
     settings: dict[str, Any] | None = None,
 ) -> DiagnosticArchive:
-    """Export a settings snapshot, crash evidence, logs/debug and explicitly selected images.
+    """Export a settings snapshot, diagnostic evidence and explicitly selected images.
 
     Diagnostic retention may remove a file during export. Such files are listed in
     manifest.json and the result, while missing or invalid explicit attachments fail
@@ -50,7 +50,7 @@ def create_diagnostic_archive(
     if destination == (root / "settings.yaml").resolve():
         raise ValueError("The archive destination would overwrite the application settings")
     sources: list[tuple[Path, str, bool]] = []
-    for group in ("logs", "debug"):
+    for group in ("logs", "debug", "capture-tests", "commendations"):
         directory = root / group
         if not directory.exists() or directory.is_symlink() or not directory.resolve().is_relative_to(root):
             continue
@@ -64,6 +64,10 @@ def create_diagnostic_archive(
             )
             for name in sorted(files):
                 source = current_path / name
+                if group == "capture-tests" and name not in {"native.log", "report.json"}:
+                    continue
+                if group == "commendations" and source.suffix.lower() != ".json":
+                    continue
                 if source.is_symlink() or not source.resolve().is_relative_to(root):
                     continue
                 if source.resolve() == destination:

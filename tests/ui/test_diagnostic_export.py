@@ -44,6 +44,9 @@ def test_dialog_exports_off_the_gui_thread_and_prevents_duplicate_submissions(qa
     parent.show()
     path = tmp_path / "settings.yaml"
     path.write_text("app:\n  language: zh_CN\n  private_note: omitted\nunknown: omitted\n", encoding="utf-8")
+    capture_log = tmp_path / "capture-tests" / "test-run" / "native.log"
+    capture_log.parent.mkdir(parents=True)
+    capture_log.write_bytes(b"Capture probe diagnostic output\n")
     store = ConfigStore(path, parent)
     config = store.bind(AppConfig, "app")
     dialog = diagnostic_export.DiagnosticExportDialog(parent, data_directory=tmp_path, store=store)
@@ -87,6 +90,7 @@ def test_dialog_exports_off_the_gui_thread_and_prevents_duplicate_submissions(qa
     assert dialog.cancelButton.isEnabled()
     with ZipFile(dialog._result.path) as archive:
         assert archive.read("problem.txt").decode("utf-8") == "测试描述"
+        assert archive.read(capture_log.relative_to(tmp_path).as_posix()) == capture_log.read_bytes()
         snapshot = yaml.safe_load(archive.read("settings.yaml"))
         assert set(snapshot) == {"app"}
         assert snapshot["app"]["language"] == "zh_CN"

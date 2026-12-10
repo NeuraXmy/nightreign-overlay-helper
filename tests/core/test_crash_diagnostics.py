@@ -71,6 +71,8 @@ def test_windows_crash_summary_filters_programs_and_private_fields(monkeypatch):
         "<Events>"
         + _event("Nightreign-Overlay-Helper.exe")
         + _event("nightreign.exe")
+        + _event("NightreignCaptureProbe.exe")
+        + _event("NightreignAudioCapture.exe")
         + _event("unrelated.exe")
         + _event("nightreign.exe", provider="Other provider")
         + _event("nightreign.exe", event_id=1001)
@@ -80,6 +82,8 @@ def test_windows_crash_summary_filters_programs_and_private_fields(monkeypatch):
     def run(args, **kwargs):
         assert args[1:3] == ["qe", "Application"]
         assert "nightreign.exe" in args[3] and "timediff(@SystemTime)" in args[3]
+        assert "NightreignCaptureProbe.exe" in args[3]
+        assert "NightreignAudioCapture.exe" in args[3]
         assert "/c:20" in args
         assert kwargs["timeout"] == 5
         return SimpleNamespace(stdout=xml.encode("utf-16"))
@@ -101,7 +105,12 @@ def test_windows_crash_summary_filters_programs_and_private_fields(monkeypatch):
                 "time_utc": "2026-11-25T15:25:35.404Z",
                 "record_id": "42",
             }
-            for name in ("Nightreign-Overlay-Helper.exe", "nightreign.exe")
+            for name in (
+                "Nightreign-Overlay-Helper.exe",
+                "nightreign.exe",
+                "NightreignCaptureProbe.exe",
+                "NightreignAudioCapture.exe",
+            )
         ],
     }
 

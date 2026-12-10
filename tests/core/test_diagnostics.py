@@ -117,6 +117,33 @@ def test_empty_diagnostics_can_still_export_a_description(tmp_path: Path) -> Non
         assert set(archive.namelist()) == {"problem.txt", "manifest.json"}
 
 
+def test_archive_includes_capture_runs_and_isolated_commendation_records(tmp_path: Path) -> None:
+    files = {
+        "capture-tests/20261210-134915-118ed90c/report.json": b'{"complete":true,"results":[]}',
+        "capture-tests/20261210-134915-118ed90c/native.log": b"[WARN] blank image, continue\n",
+        "capture-tests/20261210-135000-118ed90c/native.log": b"Probe exited before writing a report\n",
+        "commendations/account-target.json": b'{"state":"unknown"}',
+    }
+    temporary = {
+        "capture-tests/20261210-134915-118ed90c/report.json.tmp": b"partial",
+        "commendations/account-target.lock": b"locked",
+    }
+    for name, content in (files | temporary).items():
+        source = tmp_path / name
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(content)
+
+    result = create_diagnostic_archive(tmp_path, tmp_path / "reports" / "archive.zip", "")
+
+    assert result.file_count == len(files)
+    assert result.skipped == ()
+    with ZipFile(result.path) as archive:
+        assert set(archive.namelist()) == {"problem.txt", "manifest.json", *files}
+        assert set(json.loads(archive.read("manifest.json"))["files"]) == set(files)
+        for name, content in files.items():
+            assert archive.read(name) == content
+
+
 def test_debug_retention_race_is_recorded_without_losing_the_rest(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "debug").mkdir()
     expired = tmp_path / "debug" / "expired.jpg"
