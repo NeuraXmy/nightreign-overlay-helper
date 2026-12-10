@@ -1114,7 +1114,7 @@ def test_force_display_keeps_manually_applied_result_visible(maps, monkeypatch):
     assert plugin._overlay.overlay_images == images
 
 
-def test_force_display_requires_region_and_clears_on_reset_and_deactivation(maps, monkeypatch):
+def test_force_display_hotkey_restores_on_reactivation_and_clears_on_reset(maps, monkeypatch):
     plugin, fakes, _ = _ready(maps, monkeypatch)
     plugin._toggle_force_display()
     assert plugin._force_display
@@ -1123,10 +1123,15 @@ def test_force_display_requires_region_and_clears_on_reset_and_deactivation(maps
     plugin._toggle_force_display()
     assert not plugin._force_display
     fakes.region.regions[_REGION] = QRect(0, 0, 100, 100)
-    plugin._toggle_force_display()
-    assert plugin._force_display
+    hotkeys = fakes.services.require(HotkeyApi)
+    hotkeys.set_binding("map_detect.force_display", HotkeyBinding(InputDevice.KEYBOARD, ("f9",)))
+    hotkeys.trigger_for_test(InputDevice.KEYBOARD, ("f9",))
+    assert plugin.config.force_display.value
     plugin.on_deactivate()
-    assert not plugin._force_display
+    plugin.ctx.release()
+    assert plugin.config.force_display.value
+    plugin.on_activate()
+    assert plugin._map_overlay_visible
 
 
 def test_manual_boss_castle_geometry_name_menu_and_selection(maps, monkeypatch):

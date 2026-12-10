@@ -64,6 +64,7 @@ _ACTIONS = (
     "next_crystal",
     "previous_crystal",
     "manual_filter",
+    "force_display",
 )
 _EARTH_SHIFTING_IDS = tuple(range(6))
 # Manual filtering can be applied early once this few candidate maps remain.
@@ -138,7 +139,7 @@ class MapDetectPlugin(Plugin):
         self._stability = MapStability()
         self._current_is_full_map = False
         self._map_overlay_visible = False
-        self._force_display = False
+        self.config.force_display.valueChanged.connect(self._on_force_display_changed)
         self._manual_filtering = False
         self._manual_catalog: ManualFilterCatalog | None = None
         self._manual_revision = 0
@@ -184,6 +185,8 @@ class MapDetectPlugin(Plugin):
             lambda: self.config.keep_game_focus.valueChanged.disconnect(self._set_keep_game_focus)
         )
         self._set_keep_game_focus(self.config.keep_game_focus.value)
+        if self._force_display:
+            self._on_force_display_changed(True)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="map-detect")
         self.ctx.on_cleanup(self._stop_worker)
         self.ctx.provide(MapRecognitionApi, _RecognitionService(self))
@@ -202,7 +205,6 @@ class MapDetectPlugin(Plugin):
         if self._browser is not None:
             self._browser.close()
             self._browser = None
-        self._set_force_display(False)
         self._active = False
         self._generation += 1
         self._stability.reset()
@@ -240,6 +242,7 @@ class MapDetectPlugin(Plugin):
             "next_crystal": lambda: self._cycle("next_crystal_layout"),
             "previous_crystal": lambda: self._cycle("last_crystal_layout"),
             "manual_filter": self._toggle_manual_filter,
+            "force_display": self._toggle_force_display,
         }
 
     def _overlay_accepts_hotkeys(self) -> bool:
@@ -276,6 +279,10 @@ class MapDetectPlugin(Plugin):
         action = "exit" if self._force_display else "enter"
         return self.ctx.tr(f"settings.force_display.{action}")
 
+    @property
+    def _force_display(self) -> bool:
+        return self.config.force_display.value
+
     def _toggle_force_display(self) -> None:
         if not self._active:
             return
@@ -288,13 +295,14 @@ class MapDetectPlugin(Plugin):
             if region != self._region:
                 self._region = QRect(region)
                 self._request_match()
-        self._set_force_display(not self._force_display)
+        self.config.force_display.set(not self._force_display)
 
-    def _set_force_display(self, enabled: bool) -> None:
-        if enabled == self._force_display:
-            return
-        self._force_display = enabled
+    def _on_force_display_changed(self, enabled: bool) -> None:
         self._force_display_text_changed.emit(self._force_display_text())
+        if not self._active:
+            return
+        if enabled and self._region is None:
+            self._region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         # Display gates are separate from _current_is_full_map and the job state
         # machine. In particular, a failed full-map check must not submit terrain.
         self._set_overlay_visible(self._current_is_full_map)
@@ -1198,7 +1206,6 @@ class MapDetectPlugin(Plugin):
         self._browser.activateWindow()
 
     def reset_settings(self) -> None:
-        self._set_force_display(False)
         super().reset_settings()
         self._window_config.input_mode.set("passthrough")
         hotkeys = self.ctx.services.require(HotkeyApi)

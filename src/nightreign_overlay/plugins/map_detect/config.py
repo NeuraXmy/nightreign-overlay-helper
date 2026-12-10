@@ -34,6 +34,7 @@ class MapDetectConfig(ConfigGroup):
     earth_shifting_algorithm = ChoiceOption("ncc", ("ncc", "template"))
     return_topk = RangeOption(3, 1, 10)
     keep_game_focus = BoolOption(True)
+    force_display = BoolOption(False)
     english_text_width_percent = RangeOption(50, 10, 100)
     map_pattern_match_interval = RangeOption(2100, 1, 86400)
     fixed_map_overlay_draw_size = Option(
