@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -23,6 +24,39 @@ from tests.support.paths import PROJECT_ROOT
 from tests.support.qt import delete_qobjects
 
 _ASSET = PROJECT_ROOT / "src/nightreign_overlay/plugins/day_timer/audio_templates/reference.npz"
+
+
+def test_process_capture_starts_helper_on_windows_10(tmp_path, monkeypatch, qapp):
+    monkeypatch.setattr(
+        audio_capture_plugin,
+        "sys",
+        SimpleNamespace(platform="win32", getwindowsversion=lambda: SimpleNamespace(build=19045)),
+    )
+    executable = tmp_path / "NightreignAudioCapture.exe"
+    executable.touch()
+    monkeypatch.setattr(audio_capture_plugin, "helper_path", lambda: executable)
+    starts = []
+    monkeypatch.setattr(QProcess, "start", lambda _self, program, args: starts.append((program, args)))
+    ctx = PluginContext(
+        "audio_capture",
+        tmp_path,
+        ConfigStore(tmp_path / "settings.yaml"),
+        Translator("zh_CN"),
+        ServiceRegistry(),
+        EventBus(),
+    )
+    plugin = AudioCapturePlugin(ctx)
+    plugin.on_load()
+    try:
+        plugin.config.mode.set("process")
+        plugin.config.process.set("nightreign.exe")
+        plugin.on_activate()
+        plugin.acquire_stream("test")
+        assert starts == [(str(executable), [str(os.getpid()), "--process", "nightreign.exe"])]
+    finally:
+        plugin.on_deactivate()
+        ctx.release()
+        delete_qobjects(plugin)
 
 
 def test_invalid_pcm_notifies_once_and_retries(tmp_path, monkeypatch, qapp, caplog):

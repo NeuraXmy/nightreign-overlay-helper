@@ -185,9 +185,7 @@ class AudioCapturePlugin(Plugin):
     def _start(self) -> None:
         if not self._active or not self._owners or self._helper is not None:
             return
-        if sys.platform != "win32" or (
-            self.config.mode.value == "process" and sys.getwindowsversion().build < 20348
-        ):
+        if sys.platform != "win32":
             self._status = "unsupported"
             self._notify_failure("unsupported")
             return
