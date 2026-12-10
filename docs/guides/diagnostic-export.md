@@ -20,7 +20,7 @@
 | `crashes/python-fatal-*.log` | 辅助工具捕获到的致命错误与 Python 线程堆栈；仅导出非空文件 |
 | `crashes/windows-application-errors.json` | Windows 应用日志中最近 14 天最多 20 条相关崩溃摘要，覆盖本工具、游戏、联机辅助程序、截图探针和音频采集辅助程序的 Application Error（事件 1000） |
 | `debug/` | 当前保留的调试图片与对应 JSON，保留原有子目录结构 |
-| `capture-tests/<时间>-<编号>/` | 每次截图自检当前留存的 `native.log` 和 `report.json`。探针提前退出时，已生成的文件仍会单独收集 |
+| `capture-tests/<时间>-<编号>/` | 递归收集每次截图自检留存的诊断文件，包括 `native.log` 和 `report.json`，跳过 `.tmp`。探针提前退出时也会收集已生成的文件 |
 | `p2p_helper/identity/` | 联机辅助程序的恢复事务、停止记录、状态、客户端租约、请求与结果 JSON，包含根目录及两个匹配槽；跳过锁和临时文件 |
 | `commendations/` | 独立数据目录下的点赞事务 JSON，用于排查发送结果和冷却状态。常规 Windows 安装的同类记录位于 `p2p_helper/identity/commendations/` |
 | `attachments/001_{filename}` | 用户主动选择的图片，原文件内容保持不变，序号避免同名覆盖 |

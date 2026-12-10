@@ -64,7 +64,7 @@ def create_diagnostic_archive(
             )
             for name in sorted(files):
                 source = current_path / name
-                if group == "capture-tests" and name not in {"native.log", "report.json"}:
+                if group == "capture-tests" and source.suffix.lower() == ".tmp":
                     continue
                 if group == "commendations" and source.suffix.lower() != ".json":
                     continue
