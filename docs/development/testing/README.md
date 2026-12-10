@@ -105,10 +105,9 @@ FAQ 本地资源使用规范化后的 `Path` 比较，兼容 Qt 与操作系统�
 
 ## 运行测试
 
-```bash
-QT_QPA_PLATFORM=offscreen .venv/bin/python -X faulthandler -m pytest tests -m "not benchmark" -p no:capture -q
+功能变更提交前，按受影响的功能及调用方选择相关测试文件或用例。macOS 下可用 pytest 的文件路径、用例 ID 或 `-k` 筛选跳过依赖 Windows 的用例，保留能在本机运行的跨平台用例。
 
-# 按类别运行
+```bash
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:capture tests/core -q
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:capture tests/plugins/map_detect -q
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:capture tests/ui tests/platforms -q
@@ -117,6 +116,8 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -p no:capture tests/ui test
 .venv/bin/ruff format --check src tests scripts tools benchmark
 git diff --check
 ```
+
+全量默认回归仅在[发布版本前](../releases/README.md#发布前验证)执行，由 Windows 发布 CI 运行 `pytest tests -m "not benchmark"`，覆盖 Windows 专用用例。
 
 `-p no:capture` 禁用 pytest 输出捕获插件，测试本身不依赖此参数。
 macOS 上应保留此参数：部分基于 Conda Python 的环境在导入原生 `readline` 扩展时会段错误，
@@ -166,7 +167,7 @@ QT_QPA_PLATFORM=offscreen .venv/bin/python -X faulthandler -m pytest tests -m "n
 QT_QPA_PLATFORM=offscreen .venv/bin/python -X faulthandler -m pytest tests/ui/test_updates.py::test_release_dialog_background_follows_fluent_theme -vv
 ```
 
-运行日志命令前创建 `.tmp/`。macOS 同时查看 `~/Library/Logs/DiagnosticReports/` 中对应时间的崩溃报告，区分 Qt 事件、Cocoa 初始化和其他原生库；分享报告前清理个人路径。记录 Python、PyQt6、Qt、Fluent Widgets 版本和实际解释器路径，使用 `uv sync --locked` 恢复匹配的依赖环境。单测通过而组合失败时继续检查前序资源释放；修复后仍需跑默认全套回归。`offscreen`、禁用 pytest 输出捕获和更换 Python 版本都不能替代 Qt 对象生命周期修复。
+运行日志命令前创建 `.tmp/`。macOS 同时查看 `~/Library/Logs/DiagnosticReports/` 中对应时间的崩溃报告，区分 Qt 事件、Cocoa 初始化和其他原生库；分享报告前清理个人路径。记录 Python、PyQt6、Qt、Fluent Widgets 版本和实际解释器路径，使用 `uv sync --locked` 恢复匹配的依赖环境。单测通过而组合失败时继续检查前序资源释放，修复后重跑复现崩溃的用例组合。`offscreen`、禁用 pytest 输出捕获和更换 Python 版本都不能替代 Qt 对象生命周期修复。
 
 多屏测试是合成数据回归，不能替代操作系统和显卡后端实测。实机诊断使用 `tools/diagnose_capture.py`，步骤与边界见 [多屏截图与 DPI](../../guides/multiscreen-capture.md)。
 
@@ -222,6 +223,6 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\record_overlay_m
 - 核心逻辑、插件、UI 与平台行为分别放入对应分类；新的地图测试放入 `tests/plugins/map_detect/`。
 - 共用 fake 和工具放入 `tests/support/`；只供单个模块使用的 fixture 留在该模块。
 - 核心逻辑必须有单元测试；插件需覆盖加载、激活、事件处理、停用与资源释放。
-- 提交前运行 pytest、Ruff 检查、格式检查及 `git diff --check`。
+- 功能变更提交前运行相关 pytest 用例、Ruff 检查、格式检查及 `git diff --check`。
 
 [返回开发维护](../README.md)

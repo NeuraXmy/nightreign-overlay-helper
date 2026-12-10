@@ -138,11 +138,11 @@ GitHub 的手动构建入口需要构建 workflow 先进入默认分支。
 
 ## 发布前验证
 
-本地 `build.bat` 负责构建，不代替测试；发布 CI 在构建前执行默认 pytest 回归（四段血条生产录像使用简化版）、Ruff、运行资源推理和插件发现检查。开发环境可从仓库根目录运行：
+全量默认回归仅在发布版本前执行。Windows 发布 CI 在构建前运行全量默认 pytest 回归（四段血条生产录像使用简化版）、Ruff、运行资源推理和插件发现检查。本地 `build.bat` 负责构建，发布前可在 Windows 开发环境从仓库根目录运行以下验证命令。
 
 ```bash
 uv sync --locked --dev --group build
-uv run pytest -q
+uv run pytest tests -m "not benchmark" -q
 uv run ruff check .
 uv run ruff format --check .
 uv run python scripts/check_runtime_resources.py
