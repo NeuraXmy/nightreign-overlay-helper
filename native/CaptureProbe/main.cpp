@@ -96,8 +96,12 @@ NoticeLayout notice_layout(int width, int height) {
             static_cast<int>(std::ceil(font * 1.6f * NoticeRows)) + 24, font};
 }
 struct ComApartment {
-    ComApartment() { check(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED), "CoInitializeEx"); }
-    ~ComApartment() { CoUninitialize(); }
+    explicit ComApartment(DWORD model = COINIT_APARTMENTTHREADED)
+        : status(CoInitializeEx(nullptr, model)) {
+        if (status != RPC_E_CHANGED_MODE) check(status, "CoInitializeEx");
+    }
+    ~ComApartment() { if (SUCCEEDED(status)) CoUninitialize(); }
+    HRESULT status;
 };
 std::vector<unsigned char> raster_notice(const NoticeLayout& layout, int remaining) {
     // Rasterize once on the CPU with DirectWrite's CJK font fallback, then copy the
@@ -316,6 +320,70 @@ struct Renderer {
     }
 };
 struct ImageBuffer { unsigned char* data; int32_t width, height, channels, step; };
+struct RejectedFrame {
+    std::vector<unsigned char> pixels;
+    int width = 0, height = 0, attempt = 0;
+
+    // The DLL owns the source buffer and may overwrite it on the next capture.
+    void copy(const ImageBuffer& image, int attempt_number) {
+        width = image.width;
+        height = image.height;
+        attempt = attempt_number;
+        size_t stride = image.step > 0 ? image.step : width * image.channels;
+        size_t row_bytes = static_cast<size_t>(width) * 3;
+        pixels.resize(row_bytes * height);
+        for (int y = 0; y < height; ++y) {
+            const auto* source = image.data + y * stride;
+            auto* target = pixels.data() + y * row_bytes;
+            if (image.channels == 3) {
+                std::memcpy(target, source, row_bytes);
+            } else {
+                for (int x = 0; x < width; ++x)
+                    std::memcpy(target + x * 3, source + x * 4, 3);
+            }
+        }
+    }
+};
+void write_jpeg(const std::filesystem::path& path, RejectedFrame& image) {
+    ComApartment apartment(COINIT_MULTITHREADED);
+    ComPtr<IWICImagingFactory> wic;
+    check(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+          IID_PPV_ARGS(&wic)), "CreateWicFactory");
+    ComPtr<IWICStream> stream;
+    check(wic->CreateStream(&stream), "CreateJpegStream");
+    check(stream->InitializeFromFilename(path.c_str(), GENERIC_WRITE), "OpenJpegStream");
+    ComPtr<IWICBitmapEncoder> encoder;
+    check(wic->CreateEncoder(GUID_ContainerFormatJpeg, nullptr, &encoder), "CreateJpegEncoder");
+    check(encoder->Initialize(stream.Get(), WICBitmapEncoderNoCache), "InitializeJpegEncoder");
+    ComPtr<IWICBitmapFrameEncode> frame;
+    check(encoder->CreateNewFrame(&frame, nullptr), "CreateJpegFrame");
+    check(frame->Initialize(nullptr), "InitializeJpegFrame");
+    check(frame->SetSize(image.width, image.height), "SetJpegSize");
+    auto format = GUID_WICPixelFormat24bppBGR;
+    check(frame->SetPixelFormat(&format), "SetJpegPixelFormat");
+    if (!IsEqualGUID(format, GUID_WICPixelFormat24bppBGR)) throw std::runtime_error("Unexpected JPEG pixel format");
+    check(frame->WritePixels(image.height, image.width * 3, static_cast<UINT>(image.pixels.size()),
+          image.pixels.data()), "WriteJpegPixels");
+    check(frame->Commit(), "CommitJpegFrame");
+    check(encoder->Commit(), "CommitJpegEncoder");
+}
+void save_rejected_frame(const Options& o, const std::string& mode, int phase, RejectedFrame& image) {
+    if (image.pixels.empty()) return;
+    auto name = "rejected-" + mode + "-phase-" + std::to_string(phase % 2) +
+        "-attempt-" + std::to_string(image.attempt) + ".jpg";
+    auto path = o.report.parent_path() / name;
+    auto temporary = path;
+    temporary += L".tmp";
+    try {
+        write_jpeg(temporary, image);
+        std::filesystem::rename(temporary, path);
+        std::cerr << "[CaptureProbe] rejected_frame=" << name << '\n';
+    } catch (const std::exception& error) {
+        std::error_code ignored;
+        std::filesystem::remove(temporary, ignored);
+        std::cerr << "[CaptureProbe] failed to save rejected_frame=" << name << " error=" << error.what() << '\n';
+    }
+}
 struct CaptureLibrary {
     HMODULE library = nullptr;
     void* (__cdecl* create)(HWND, uint64_t) = nullptr;
@@ -433,6 +501,16 @@ int self_test() {
         int stride = o.width * channels + 8;
         std::vector<unsigned char> pixels(stride * o.height, 255);
         ImageBuffer image{pixels.data(), o.width, o.height, channels, stride};
+        pixels[stride] = 20;
+        pixels[stride + 1] = 40;
+        pixels[stride + 2] = 60;
+        RejectedFrame copy;
+        copy.copy(image, 2);
+        pixels[stride] = 255;
+        size_t copied_row = static_cast<size_t>(o.width) * 3;
+        if (copy.attempt != 2 || copy.pixels.size() != copied_row * o.height ||
+            copy.pixels[copied_row] != 20 || copy.pixels[copied_row + 1] != 40 ||
+            copy.pixels[copied_row + 2] != 60 || copy.pixels[copied_row + 3] != 255) return 1;
         if (validate(image, o).matches(0)) return 1; // Uniform white.
         std::fill(pixels.begin(), pixels.end(), static_cast<unsigned char>(0));
         if (validate(image, o).matches(0)) return 1; // Uniform black.
@@ -472,6 +550,7 @@ void benchmark(HWND window, const Options& o, State& state) {
             if (state.stop) throw std::runtime_error("Test window closed");
             Result r; r.mode = modes[method];
             int phase = static_cast<int>(method) * 2;
+            RejectedFrame rejected;
             try {
                 set_phase(state, phase);
                 std::cerr << "[CaptureProbe] connecting mode=" << r.mode << '\n';
@@ -509,15 +588,24 @@ void benchmark(HWND window, const Options& o, State& state) {
                                 r.samples.push_back(elapsed);
                                 continue;
                             }
+                            if (rejected.pixels.empty()) {
+                                try {
+                                    rejected.copy(image, attempt);
+                                } catch (const std::exception& error) {
+                                    std::cerr << "[CaptureProbe] failed to copy rejected frame: " << error.what() << '\n';
+                                }
+                            }
                         } else {
                             log_attempt(r.mode, phase, attempt, elapsed, image, "capture_failed");
                         }
                         std::this_thread::sleep_for(RetryInterval);
                     } while (r.samples.size() < target && Clock::now() < deadline);
                     if (r.samples.size() < target) throw std::runtime_error("No matching live frames before sampling deadline");
+                    rejected.pixels.clear();
                 }
                 r.valid = true;
             } catch (const std::exception& error) { r.error = error.what(); }
+            if (!state.stop) save_rejected_frame(o, r.mode, phase, rejected);
             std::cerr << "[CaptureProbe] finished mode=" << r.mode << " samples=" << r.samples.size()
                       << " valid=" << r.valid << " error=" << r.error << '\n';
             // Each manager dies before the next method: never duplicate an output twice in this process.

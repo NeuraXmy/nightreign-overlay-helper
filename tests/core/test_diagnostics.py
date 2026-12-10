@@ -122,6 +122,7 @@ def test_archive_includes_capture_runs_and_isolated_commendation_records(tmp_pat
         "capture-tests/20261210-134915-118ed90c/report.json": b'{"complete":true,"results":[]}',
         "capture-tests/20261210-134915-118ed90c/native.log": b"[WARN] blank image, continue\n",
         "capture-tests/20261210-134915-118ed90c/validation/attempts.jsonl": b'{"accepted":false}\n',
+        "capture-tests/20261210-134915-118ed90c/rejected-gdi-phase-1-attempt-2.jpg": b"JPEG payload",
         "capture-tests/20261210-135000-118ed90c/native.log": b"Probe exited before writing a report\n",
         "commendations/account-target.json": b'{"state":"unknown"}',
     }
@@ -143,6 +144,8 @@ def test_archive_includes_capture_runs_and_isolated_commendation_records(tmp_pat
         assert set(json.loads(archive.read("manifest.json"))["files"]) == set(files)
         for name, content in files.items():
             assert archive.read(name) == content
+            if name.endswith(".jpg"):
+                assert archive.getinfo(name).compress_type == ZIP_STORED
 
 
 def test_debug_retention_race_is_recorded_without_losing_the_rest(tmp_path: Path, monkeypatch) -> None:
