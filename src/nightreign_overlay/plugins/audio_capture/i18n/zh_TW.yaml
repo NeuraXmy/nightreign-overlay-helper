@@ -2,6 +2,7 @@
   name: 音訊擷取
   description: 擷取遊戲音訊以進行自動偵測。
 settings:
+  enabled: 啟用音訊擷取
   title: 音訊擷取
   mode: 擷取方式
   modes:

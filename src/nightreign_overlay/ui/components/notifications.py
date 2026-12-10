@@ -13,13 +13,13 @@ class DiagnosticNotices:
     def __init__(self, window, *, clock=monotonic):
         self._window = window
         self._clock = clock
-        self._pending: dict[DiagnosticNotice, None] = {}
+        self._pending: dict[DiagnosticNotice, DiagnosticNotice] = {}
         self._active: set[DiagnosticNotice] = set()
         self._last_shown: dict[DiagnosticNotice, float] = {}
         self._stopped = False
 
     def add(self, notice: DiagnosticNotice) -> None:
-        if self._stopped or notice in self._active:
+        if self._stopped or not notice.is_current() or notice in self._active:
             return
         last_shown = self._last_shown.get(notice)
         if last_shown is not None and self._clock() - last_shown < 30:
@@ -27,14 +27,17 @@ class DiagnosticNotices:
         if self._window.is_present:
             self._show([notice], delayed=False)
         else:
-            self._pending.setdefault(notice, None)
+            previous = self._pending.get(notice)
+            if previous is None or not previous.is_current():
+                self._pending[notice] = notice
 
     def show_pending(self, present: bool) -> None:
         if not present or not self._window.is_present or self._stopped or not self._pending:
             return
-        notices = list(self._pending)
+        notices = [notice for notice in self._pending.values() if notice.is_current()]
         self._pending.clear()
-        self._show(notices, delayed=True)
+        if notices:
+            self._show(notices, delayed=True)
 
     def stop(self) -> None:
         self._stopped = True

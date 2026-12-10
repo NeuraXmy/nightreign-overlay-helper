@@ -2,6 +2,7 @@ plugin:
   name: 画面キャプチャ
   description: 認識プラグインに共通のゲーム画像を提供
 settings:
+  enabled: スクリーンショットを有効にする
   title: キャプチャ設定
   mode:
     content: 選択した方式を固定で使用します。「自動検出」で有効な最速方式を選択できます

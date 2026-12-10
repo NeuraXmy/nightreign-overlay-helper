@@ -45,6 +45,18 @@ def test_visible_alert_shows_at_once_and_omits_age(qapp):
         show.assert_called_once()
 
 
+def test_stale_capture_alert_is_discarded_before_display(qapp):
+    window = SimpleNamespace(is_present=False)
+    notices = DiagnosticNotices(window)
+    enabled = True
+    notices.add(DiagnosticNotice("Audio", "Unsupported", is_current=lambda: enabled))
+    enabled = False
+    window.is_present = True
+    with patch("nightreign_overlay.ui.components.notifications.InfoBar.error") as show:
+        notices.show_pending(True)
+        show.assert_not_called()
+
+
 def test_same_recovery_target_only_alerts_once(qapp):
     window = SimpleNamespace(is_present=True)
     owner = SimpleNamespace(_recovery_stop_seen=set(), notices=DiagnosticNotices(window))

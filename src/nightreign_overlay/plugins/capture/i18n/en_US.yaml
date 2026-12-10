@@ -2,6 +2,7 @@ plugin:
   name: Capture Engine
   description: Provide shared game frames for detection plugins
 settings:
+  enabled: Enable screenshots
   title: Capture settings
   mode:
     content: Use a fixed method; select Auto detect to find the fastest valid method

@@ -2,6 +2,7 @@ plugin:
   name: 畫面擷取引擎
   description: 為辨識外掛提供統一的遊戲畫面
 settings:
+  enabled: 啟用截圖
   title: 畫面擷取設定
   mode:
     content: 固定使用所選截圖方法；點擊「自動檢測」可選擇最快的有效方法

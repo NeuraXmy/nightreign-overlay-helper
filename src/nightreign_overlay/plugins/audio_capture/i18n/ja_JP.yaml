@@ -2,6 +2,7 @@
   name: 音声キャプチャ
   description: 自動検出用にゲーム音声を取得します。
 settings:
+  enabled: 音声キャプチャを有効にする
   title: 音声キャプチャ
   mode: キャプチャ方式
   modes:

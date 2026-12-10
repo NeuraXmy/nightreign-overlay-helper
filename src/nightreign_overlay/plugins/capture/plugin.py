@@ -19,6 +19,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from threading import Event
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QObject, QPoint, QRect, Qt, QThread, QTimer, pyqtSignal, pyqtSlot
@@ -87,6 +88,9 @@ class _CaptureService(CaptureApi):
     def request_frame(self, callback: FrameCallback) -> None:
         self._plugin.request_frame(callback)
 
+    def collection_enabled(self) -> bool:
+        return self._plugin.config.collection_enabled.value
+
     def acquire_stream(self, owner: str) -> None:
         self._plugin.acquire_stream(owner)
 
@@ -124,6 +128,10 @@ class CapturePlugin(Plugin):
 
     def on_load(self) -> None:
         self.config = self.ctx.config(CaptureConfig)
+        self._collection_paused = Event()
+        self._collection_generation = 0
+        if not self.config.collection_enabled.value:
+            self._collection_paused.set()
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._capture_stream_tick)
         self.config.interval_ms.valueChanged.connect(self._timer.setInterval)
@@ -155,6 +163,7 @@ class CapturePlugin(Plugin):
             self.config, self.ctx.root_dir, self.ctx.tr, self._set_capture_testing, self
         )
         self.ctx.provide(CaptureSetupApi, self._setup)
+        self.config.collection_enabled.valueChanged.connect(self._on_collection_enabled)
 
     @property
     def capture_status(self) -> str:
@@ -230,7 +239,7 @@ class CapturePlugin(Plugin):
         self._invalidate()
         if self._worker is not None:
             self._close_requested.emit()
-        if self._stream_owners:
+        if self._stream_owners and self.config.collection_enabled.value:
             self._set_capture_status(
                 "waiting" if self.config.mode.value != "mss" else "running",
                 "mss" if self.config.mode.value == "mss" else None,
@@ -241,6 +250,22 @@ class CapturePlugin(Plugin):
             self.config.process.value or "(auto detect)",
             self.config.allow_foreground_activation.value,
         )
+
+    def _on_collection_enabled(self, enabled: bool) -> None:
+        self._collection_generation += 1
+        if enabled:
+            self._collection_paused.clear()
+            if self._stream_owners:
+                self._start_stream()
+            return
+        self._collection_paused.set()
+        self._timer.stop()
+        self._invalidate()
+        if self._worker is not None:
+            self._close_requested.emit()
+        for request_id in tuple(self._callbacks):
+            QTimer.singleShot(0, lambda request_id=request_id: self._resolve(request_id, None))
+        self._set_capture_status("inactive")
 
     def _set_capture_testing(self, active: bool) -> None:
         if self._capture_testing == active:
@@ -263,14 +288,17 @@ class CapturePlugin(Plugin):
             raise ValueError("a capture stream owner must not be empty")
         was_idle = not self._stream_owners
         self._stream_owners[owner] = self._stream_owners.get(owner, 0) + 1
-        if was_idle:
-            self._set_capture_status(
-                "waiting" if self.config.mode.value != "mss" else "running",
-                "mss" if self.config.mode.value == "mss" else None,
-            )
-            self._timer.start(self.config.interval_ms.value)
-            # Queue the initial frame so callers can subscribe before it is published.
-            QTimer.singleShot(0, self._capture_stream_tick)
+        if was_idle and self.config.collection_enabled.value:
+            self._start_stream()
+
+    def _start_stream(self) -> None:
+        self._set_capture_status(
+            "waiting" if self.config.mode.value != "mss" else "running",
+            "mss" if self.config.mode.value == "mss" else None,
+        )
+        self._timer.start(self.config.interval_ms.value)
+        # Queue the initial frame so callers can subscribe before it is published.
+        QTimer.singleShot(0, self._capture_stream_tick)
 
     def release_stream(self, owner: str) -> None:
         count = self._stream_owners.get(owner)
@@ -306,7 +334,11 @@ class CapturePlugin(Plugin):
         if callback is not None:
             self._callbacks[request_id] = callback
         # Legacy "仅在游戏时显示和检测": no detection while the game is in the background.
-        if self._capture_testing or not self.ctx.services.require(ForegroundPolicy).detection_allowed:
+        if (
+            not self.config.collection_enabled.value
+            or self._capture_testing
+            or not self.ctx.services.require(ForegroundPolicy).detection_allowed
+        ):
             if callback is not None:
                 QTimer.singleShot(0, lambda: self._resolve(request_id, None))
             return None
@@ -348,7 +380,7 @@ class CapturePlugin(Plugin):
             self._latest_frame = frame
             if frame is not None:
                 self.ctx.publish(frame)
-        if self._stream_owners:
+        if generation == self._generation and self.config.collection_enabled.value and self._stream_owners:
             if frame is not None:
                 self._set_capture_status("running", frame.capture_method)
             elif self.config.mode.value != "mss":
@@ -367,13 +399,18 @@ class CapturePlugin(Plugin):
     # -- capture thread -------------------------------------------------------------------------
 
     def _notify_capture_failure(self, key: str) -> None:
+        generation = self._collection_generation
         self.ctx.publish(
-            DiagnosticNotice(core_tr("diagnostics.capture_title"), core_tr(f"diagnostics.{key}"))
+            DiagnosticNotice(
+                core_tr("diagnostics.capture_title"),
+                core_tr(f"diagnostics.{key}"),
+                is_current=lambda: generation == self._collection_generation,
+            )
         )
 
     @pyqtSlot(int)
     def _on_capture_failed(self, generation: int) -> None:
-        if generation == self._generation:
+        if generation == self._generation and self.config.collection_enabled.value:
             self._notify_capture_failure("capture_failed")
 
     def _ensure_worker(self) -> None:
@@ -381,7 +418,7 @@ class CapturePlugin(Plugin):
             return
         thread = QThread()
         thread.setObjectName("capture")
-        worker = _CaptureWorker(self.ctx.root_dir, self.ctx.log)
+        worker = _CaptureWorker(self.ctx.root_dir, self.ctx.log, self._collection_paused)
         worker.moveToThread(thread)
         queued = Qt.ConnectionType.QueuedConnection
         self._grab_requested.connect(worker.grab, queued)
@@ -410,6 +447,11 @@ class CapturePlugin(Plugin):
     def create_settings_widget(self, parent: QWidget) -> QWidget:
         panel = SettingsPanel(parent)
         section = SettingSection(self.ctx.tr("settings.title"))
+        section.addCard(
+            ConfigSwitchCard(
+                self.config.collection_enabled, FluentIcon.CAMERA, self.ctx.tr("settings.enabled")
+            )
+        )
         process_card = ProcessSettingCard(
             self.config.process, self.ctx.tr, self.ctx.tr("settings.process.content")
         )
@@ -476,10 +518,11 @@ class _CaptureWorker(QObject):
     grabbed = pyqtSignal(int, int, object)
     failed = pyqtSignal(int)
 
-    def __init__(self, root_dir: Path, log: logging.Logger) -> None:
+    def __init__(self, root_dir: Path, log: logging.Logger, paused: Event | None = None) -> None:
         super().__init__()
         self._root_dir = root_dir
         self._log = log
+        self._paused = paused
         self._backend: _AutoCapture | _MaaCapture | _MssCapture | None = None
         self._backend_key: tuple[str, str, bool] | None = None
         self._failures = 0
@@ -500,6 +543,9 @@ class _CaptureWorker(QObject):
         hdr: bool,
         allow_foreground_activation: bool,
     ) -> None:
+        if self._paused is not None and self._paused.is_set():
+            self.grabbed.emit(request_id, generation, None)
+            return
         frame = None
         key = (mode, process, allow_foreground_activation)
         if self._request_key != key:

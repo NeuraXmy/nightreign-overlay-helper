@@ -2,6 +2,7 @@
   name: 音频采集
   description: 捕获游戏音频，供自动检测使用。
 settings:
+  enabled: 启用音频采集
   title: 音频采集
   mode: 采集方式
   modes:

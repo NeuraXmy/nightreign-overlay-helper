@@ -348,6 +348,8 @@ class MapDetectPlugin(Plugin):
     def _start_manual_entry_recognition(self) -> None:
         if self._manual_entry_recognition or self._manual_overlay is None:
             return
+        if not self.ctx.services.require(CaptureApi).collection_enabled():
+            return
         self._manual_entry_recognition = True
         self._manual_overlay.show_entry_recognizing()
         revision = self._manual_revision
@@ -501,6 +503,7 @@ class MapDetectPlugin(Plugin):
             or overlay is None
             or not overlay.map_open
             or overlay.earth_shifting is None
+            or not self.ctx.services.require(CaptureApi).collection_enabled()
         ):
             return
         self._manual_auto_in_flight = True
@@ -553,8 +556,9 @@ class MapDetectPlugin(Plugin):
             self._abort_manual_auto_recognition()
             return
         if frame is None:
-            self.ctx.log.debug("Manual POI recognition capture returned no image.")
-            self._notify_map_failure("map_capture")
+            if self.ctx.services.require(CaptureApi).collection_enabled():
+                self.ctx.log.debug("Manual POI recognition capture returned no image.")
+                self._notify_map_failure("map_capture")
             self._abort_manual_auto_recognition()
             return
         image = crop_rgb(frame.image, current_region)

@@ -2,6 +2,7 @@ plugin:
   name: 截图引擎
   description: 为检测插件提供统一的游戏画面。
 settings:
+  enabled: 启用截图
   title: 截图设置
   mode:
     content: 固定使用所选截图方法；点击“自动检测”可选择最快的有效方法

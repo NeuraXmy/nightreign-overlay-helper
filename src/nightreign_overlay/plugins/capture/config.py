@@ -24,6 +24,7 @@ class _CaptureModeOption(ChoiceOption[str]):
 
 
 class CaptureConfig(ConfigGroup):
+    collection_enabled = BoolOption(True)
     mode = _CaptureModeOption("mss", CAPTURE_MODES)
     allow_foreground_activation = BoolOption(True)
     detection_prompted = BoolOption(False)

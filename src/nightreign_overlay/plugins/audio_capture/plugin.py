@@ -20,7 +20,7 @@ from nightreign_overlay.core.notifications import DiagnosticNotice
 from nightreign_overlay.plugin import Plugin, PluginKind, PluginManifest, SettingsScope
 from nightreign_overlay.plugins.audio_capture.api import AUDIO_SAMPLE_RATE, AudioCaptureApi, AudioCaptured
 from nightreign_overlay.plugins.audio_capture.config import DEFAULT_PROCESS, AudioCaptureConfig
-from nightreign_overlay.ui.components import ConfigChoiceCard, SettingSection, SettingsPanel
+from nightreign_overlay.ui.components import ConfigChoiceCard, ConfigSwitchCard, SettingSection, SettingsPanel
 from nightreign_overlay.ui.components.process_picker import ProcessSettingCard
 
 _PACKET = struct.Struct("<QII")
@@ -133,6 +133,7 @@ class AudioCapturePlugin(Plugin):
         self._peaks: tuple[float, ...] = ()
         self._next_log = 0.0
         self._notice_key: str | None = None
+        self._collection_generation = 0
         self._retry = QTimer(self)
         self._retry.setSingleShot(True)
         self._retry.timeout.connect(self._start)
@@ -140,6 +141,10 @@ class AudioCapturePlugin(Plugin):
     def on_activate(self) -> None:
         self._active = True
         self.ctx.provide(AudioCaptureApi, _CaptureService(self))
+        self.config.collection_enabled.valueChanged.connect(self._on_collection_enabled)
+        self.ctx.on_cleanup(
+            lambda: self.config.collection_enabled.valueChanged.disconnect(self._on_collection_enabled)
+        )
         for item in (self.config.mode, self.config.process, self.config.endpoint):
             item.valueChanged.connect(self._configuration_changed)
             self.ctx.on_cleanup(lambda item=item: item.valueChanged.disconnect(self._configuration_changed))
@@ -162,6 +167,8 @@ class AudioCapturePlugin(Plugin):
             self._status = "inactive"
 
     def preview(self) -> tuple[str, tuple[float, ...]]:
+        if not self.config.collection_enabled.value:
+            return "inactive", ()
         if sys.platform != "win32":
             return "unsupported", ()
         if self._last_end is None or time.monotonic() - self._last_end > 0.5:
@@ -176,6 +183,16 @@ class AudioCapturePlugin(Plugin):
         self._next_log = 0.0
         self._start()
 
+    def _on_collection_enabled(self, enabled: bool) -> None:
+        self._collection_generation += 1
+        if enabled:
+            self._start()
+        else:
+            self._stop()
+            self._status = "inactive"
+            self._notice_key = None
+            self._next_log = 0.0
+
     def _arguments(self) -> list[str]:
         if self.config.mode.value == "process":
             return ["--process", self.config.process.value.strip() or DEFAULT_PROCESS]
@@ -183,7 +200,12 @@ class AudioCapturePlugin(Plugin):
         return ["--endpoint", endpoint] if endpoint else ["--endpoint"]
 
     def _start(self) -> None:
-        if not self._active or not self._owners or self._helper is not None:
+        if (
+            not self._active
+            or not self.config.collection_enabled.value
+            or not self._owners
+            or self._helper is not None
+        ):
             return
         if sys.platform != "win32":
             self._status = "unsupported"
@@ -258,14 +280,21 @@ class AudioCapturePlugin(Plugin):
             self._retry.start(3000)
 
     def _notify_failure(self, key: str) -> None:
-        if key == self._notice_key:
+        if not self.config.collection_enabled.value or key == self._notice_key:
             return
         self._notice_key = key
         if key == "unsupported":
             self.ctx.log.warning(
                 "Audio capture mode %s is unsupported on this system", self.config.mode.value
             )
-        self.ctx.publish(DiagnosticNotice(self.ctx.tr("plugin.name"), self.ctx.tr(f"diagnostics.{key}")))
+        generation = self._collection_generation
+        self.ctx.publish(
+            DiagnosticNotice(
+                self.ctx.tr("plugin.name"),
+                self.ctx.tr(f"diagnostics.{key}"),
+                is_current=lambda: self._active and generation == self._collection_generation,
+            )
+        )
 
     def _receive_pcm(self, helper: QProcess) -> None:
         try:
@@ -338,6 +367,11 @@ class AudioCapturePlugin(Plugin):
     def create_settings_widget(self, parent: QWidget) -> QWidget:
         panel = SettingsPanel(parent)
         section = SettingSection(self.ctx.tr("settings.title"))
+        section.addCard(
+            ConfigSwitchCard(
+                self.config.collection_enabled, FluentIcon.MUSIC, self.ctx.tr("settings.enabled")
+            )
+        )
         mode = ConfigChoiceCard(
             self.config.mode,
             [(key, self.ctx.tr(f"settings.modes.{key}")) for key in self.config.mode.option.choices],

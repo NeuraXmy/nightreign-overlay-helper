@@ -98,6 +98,41 @@ def test_invalid_pcm_notifies_once_and_retries(tmp_path, monkeypatch, qapp, capl
         delete_qobjects(plugin)
 
 
+def test_collection_switch_suppresses_diagnostics_and_resumes_existing_owner(tmp_path, monkeypatch, qapp):
+    events = EventBus()
+    notices = []
+    events.subscribe(DiagnosticNotice, notices.append)
+    monkeypatch.setattr(audio_capture_plugin, "sys", SimpleNamespace(platform="unsupported"))
+    ctx = PluginContext(
+        "audio_capture",
+        tmp_path,
+        ConfigStore(tmp_path / "settings.yaml"),
+        Translator("zh_CN"),
+        ServiceRegistry(),
+        events,
+    )
+    plugin = AudioCapturePlugin(ctx)
+    plugin.on_load()
+    try:
+        plugin.config.collection_enabled.set(False)
+        plugin.on_activate()
+        plugin.acquire_stream("test")
+        assert plugin.preview() == ("inactive", ()) and not notices
+        plugin.config.collection_enabled.set(True)
+        assert plugin.preview() == ("unsupported", ()) and len(notices) == 1
+        plugin._retry.start(1000)
+        plugin.config.collection_enabled.set(False)
+        assert not plugin._retry.isActive() and not notices[0].is_current()
+        plugin.acquire_stream("preview-other")
+        assert plugin.preview() == ("inactive", ()) and len(notices) == 1
+        plugin.config.collection_enabled.set(True)
+        assert len(notices) == 2 and notices[1].is_current()
+    finally:
+        plugin.on_deactivate()
+        ctx.release()
+        delete_qobjects(plugin)
+
+
 def test_settings_selects_audio_process_from_the_shared_picker(tmp_path, monkeypatch, qapp):
     monkeypatch.setattr(audio_capture_plugin, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(process_picker, "sys", SimpleNamespace(platform="win32"))

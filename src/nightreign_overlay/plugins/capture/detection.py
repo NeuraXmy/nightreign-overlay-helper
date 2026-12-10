@@ -163,6 +163,12 @@ class CaptureSetupController(QObject, CaptureSetupApi):
         self.poll.setInterval(300)
         self.poll.timeout.connect(self._progress)
         self.config.mode.valueChanged.connect(lambda _mode: self.cancel() if self.active else None)
+        self.config.collection_enabled.valueChanged.connect(self._collection_changed)
+
+    def _collection_changed(self, enabled: bool) -> None:
+        if not enabled:
+            self.cancel()
+        self.changed.emit()
 
     def create_button(self, parent: QWidget) -> PushButton:
         button = PushButton(self.tr("detection.start"), parent)
@@ -170,7 +176,9 @@ class CaptureSetupController(QObject, CaptureSetupApi):
         button.clicked.connect(lambda: self.prompt_setup(button.window()))
 
         def refresh() -> None:
-            button.setEnabled(not self.active and sys.platform == "win32")
+            button.setEnabled(
+                self.config.collection_enabled.value and not self.active and sys.platform == "win32"
+            )
             button.setText(self.tr("detection.testing" if self.active else "detection.start"))
 
         self.changed.connect(refresh)
@@ -178,7 +186,7 @@ class CaptureSetupController(QObject, CaptureSetupApi):
         return button
 
     def prompt_setup(self, parent: QWidget) -> None:
-        if self.active:
+        if not self.config.collection_enabled.value or self.active:
             return
         self._window = parent
         try:
@@ -194,13 +202,21 @@ class CaptureSetupController(QObject, CaptureSetupApi):
             self.start(dialog.display.currentData())
 
     def prompt_initial_setup(self, parent: QWidget) -> None:
-        if sys.platform != "win32" or self.config.detection_prompted.value:
+        if (
+            sys.platform != "win32"
+            or not self.config.collection_enabled.value
+            or self.config.detection_prompted.value
+        ):
             return
         self.config.detection_prompted.set(True)
         self.prompt_setup(parent)
 
     def start(self, geometry: tuple[int, int, int, int]) -> None:
-        if self.active or self.process.state() != QProcess.ProcessState.NotRunning:
+        if (
+            not self.config.collection_enabled.value
+            or self.active
+            or self.process.state() != QProcess.ProcessState.NotRunning
+        ):
             return
         self.config.detection_prompted.set(True)
         self._logged_modes.clear()

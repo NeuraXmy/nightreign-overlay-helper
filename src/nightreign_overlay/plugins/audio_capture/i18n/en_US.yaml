@@ -2,6 +2,7 @@
   name: Audio capture
   description: Captures game audio for automatic detection.
 settings:
+  enabled: Enable audio capture
   title: Audio capture
   mode: Capture method
   modes:

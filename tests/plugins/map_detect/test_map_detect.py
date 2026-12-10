@@ -467,6 +467,20 @@ def test_manual_filter_mode_hides_map_blocks_detection_and_toggles_from_controls
     assert manual.nightlord is None
 
 
+def test_manual_filter_can_select_map_with_screenshot_collection_disabled(maps, monkeypatch):
+    plugin, fakes, submitted = _ready(maps, monkeypatch)
+    monkeypatch.setattr(fakes.capture, "collection_enabled", lambda: False)
+    plugin._toggle_force_display()
+    plugin._toggle_manual_filter()
+    assert plugin._manual_filtering and not plugin._manual_entry_recognition
+    manual = plugin._manual_overlay
+    manual.earth_shifting_combo.setCurrentIndex(0)
+    plugin._request_manual_auto_recognition(next(iter(manual.position_buttons)))
+    assert not plugin._manual_auto_in_flight and not submitted
+    manual.mapIdSelected.emit(0)
+    assert not plugin._manual_filtering and submitted[-1].pattern_ids == (0,)
+
+
 def test_manual_filter_hotkey_is_a_toggle_and_requires_a_region(maps, monkeypatch):
     plugin, fakes, _ = _ready(maps, monkeypatch)
     hotkeys = fakes.services.require(HotkeyApi)

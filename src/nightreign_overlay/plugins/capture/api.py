@@ -55,8 +55,12 @@ class CaptureApi:
     def latest_frame(self) -> FrameCaptured | None:
         raise NotImplementedError
 
+    def collection_enabled(self) -> bool:
+        """Whether the user has enabled shared screenshot collection."""
+        return True
+
     def request_frame(self, callback: Callable[[FrameCaptured | None], None]) -> None:
-        """Capture one frame asynchronously; invoke ``callback`` on the GUI thread when it completes."""
+        """Invoke ``callback`` on the GUI thread with a fresh frame or ``None`` if unavailable."""
         raise NotImplementedError
 
     def acquire_stream(self, owner: str) -> None:

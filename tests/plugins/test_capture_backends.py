@@ -198,6 +198,28 @@ def test_capture_test_pauses_requests_without_publishing_test_frames(plugin, mon
     plugin._set_capture_testing(False)
 
 
+def test_collection_switch_pauses_stream_and_resumes_existing_owner(plugin, monkeypatch):
+    image = QImage(2, 2, QImage.Format.Format_RGB32)
+    image.fill(0xFF112233)
+    monkeypatch.setattr(capture, "_MaaCapture", _stub_backend(image, []))
+    plugin.config.mode.set("gdi")
+    plugin.acquire_stream("test")
+    assert _request(plugin) is not None
+    generation = plugin._generation
+    stale = plugin.latest_frame
+    plugin.config.collection_enabled.set(False)
+    assert not plugin._timer.isActive()
+    assert plugin.latest_frame is None
+    plugin._on_grabbed(0, generation, stale)
+    assert plugin.capture_status == "inactive" and plugin.latest_frame is None
+    assert _request(plugin) is None
+
+    plugin.config.collection_enabled.set(True)
+    assert plugin._timer.isActive()
+    assert _request(plugin) is not None
+    assert plugin.capture_status == "running"
+
+
 def test_capture_status_tracks_maa_success_and_stream_release(plugin, monkeypatch):
     image = QImage(2, 2, QImage.Format.Format_RGB32)
     image.fill(0xFF112233)
