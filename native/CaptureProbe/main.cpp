@@ -26,7 +26,10 @@
 
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
-constexpr int ColorTolerance = 12;
+constexpr int MinimumMarkerContrast = 8;
+constexpr int SkyTolerance = 4;
+constexpr auto SamplingWindow = std::chrono::milliseconds(750);
+constexpr auto RetryInterval = std::chrono::milliseconds(25);
 constexpr int CountdownSeconds = 5;
 constexpr int NoticeRows = 5;
 int countdown_seconds(Clock::duration elapsed) {
@@ -34,9 +37,9 @@ int countdown_seconds(Clock::duration elapsed) {
     return static_cast<int>(std::clamp<long long>(CountdownSeconds - seconds, 0, CountdownSeconds));
 }
 using Color = std::array<int, 3>;
-constexpr Color MoonA{52, 86, 98}, MoonB{94, 70, 92};
-static_assert(MoonB[0] - MoonA[0] > 2 * ColorTolerance, "Marker states must remain distinguishable");
-struct Patch { D3D12_RECT rect; Color color; bool moon = false; };
+constexpr Color MoonDark{10, 12, 16}, MoonBright{132, 152, 170};
+struct Patch { D3D12_RECT rect; Color color; int moon_half = 0; };
+int moon_radius(int width, int height) { return std::min(width, height) * 6 / 100; }
 // A quiet night landscape. Only the small moon changes; the rest stays still.
 std::vector<Patch> make_scene(int width, int height) {
     std::vector<Patch> scene;
@@ -44,10 +47,12 @@ std::vector<Patch> make_scene(int width, int height) {
         scene.push_back({{0, i * height / 90, width, (i + 1) * height / 90},
                          {16 + i / 9, 23 + i / 6, 34 + i / 5}});
     int cx = width * 72 / 100, cy = height * 24 / 100;
-    int radius = std::min(width, height) * 6 / 100;
+    int radius = moon_radius(width, height);
     for (int dy = -radius; dy < radius; ++dy) {
         int half = static_cast<int>(std::sqrt(double(radius * radius - dy * dy)));
-        scene.push_back({{cx - half, cy + dy, cx + half, cy + dy + 1}, MoonA, true});
+        if (!half) continue;
+        scene.push_back({{cx - half, cy + dy, cx, cy + dy + 1}, MoonDark, 1});
+        scene.push_back({{cx, cy + dy, cx + half, cy + dy + 1}, MoonBright, -1});
     }
     const std::array<Color, 3> hills = {{{28, 39, 51}, {31, 47, 58}, {36, 56, 63}}};
     for (int layer = 0; layer < 3; ++layer) for (int i = 0; i < 180; ++i) {
@@ -58,16 +63,18 @@ std::vector<Patch> make_scene(int width, int height) {
     }
     return scene;
 }
-Color moon_color(double blend) {
+Color patch_color(const Patch& patch, double blend) {
+    if (!patch.moon_half) return patch.color;
+    if (patch.moon_half < 0) blend = 1 - blend;
     Color color{};
     for (int c = 0; c < 3; ++c)
-        color[c] = static_cast<int>(std::round(MoonA[c] + (MoonB[c] - MoonA[c]) * blend));
+        color[c] = static_cast<int>(std::round(MoonDark[c] + (MoonBright[c] - MoonDark[c]) * blend));
     return color;
 }
 Color scene_color(const std::vector<Patch>& scene, int x, int y, int phase) {
     for (auto p = scene.rbegin(); p != scene.rend(); ++p)
         if (x >= p->rect.left && x < p->rect.right && y >= p->rect.top && y < p->rect.bottom)
-            return p->moon ? moon_color(phase % 2) : p->color;
+            return patch_color(*p, phase % 2);
     throw std::runtime_error("Scene has an uncovered pixel");
 }
 void check(HRESULT hr, const char* operation) {
@@ -155,14 +162,14 @@ struct Result {
     std::string mode, error;
     bool valid = false;
     std::vector<double> samples;
-    double error_max = 0;
+    int min_marker_contrast = 0;
 };
 void report(const Options& o, const std::vector<Result>& results, bool complete,
             const std::string& error = "") {
     auto temporary = o.report; temporary += L".tmp";
     std::ofstream out(temporary, std::ios::trunc);
     if (!out) throw std::runtime_error("Cannot write benchmark report");
-    out << "{\"version\":1,\"renderer\":\"D3D12/flip-discard\",\"complete\":"
+    out << "{\"version\":2,\"renderer\":\"D3D12/flip-discard\",\"complete\":"
         << (complete ? "true" : "false") << ",\"width\":" << o.width << ",\"height\":" << o.height
         << ",\"error\":" << quoted(error) << ",\"results\":[";
     bool first = true;
@@ -170,7 +177,7 @@ void report(const Options& o, const std::vector<Result>& results, bool complete,
         if (!first) out << ',';
         first = false;
         out << "{\"mode\":" << quoted(r.mode) << ",\"valid\":" << (r.valid ? "true" : "false")
-            << ",\"error\":" << quoted(r.error) << ",\"max_color_error\":" << r.error_max
+            << ",\"error\":" << quoted(r.error) << ",\"min_marker_contrast\":" << r.min_marker_contrast
             << ",\"samples_ms\":[";
         for (size_t i = 0; i < r.samples.size(); ++i) {
             if (i) out << ',';
@@ -282,7 +289,7 @@ struct Renderer {
         commands->ResourceBarrier(1, &b);
         auto handle = heap->GetCPUDescriptorHandleForHeapStart(); handle.ptr += index * stride;
         for (const auto& patch : scene) {
-            auto color = patch.moon ? moon_color(blend) : patch.color;
+            auto color = patch_color(patch, blend);
             float rgba[] = {color[0] / 255.f, color[1] / 255.f, color[2] / 255.f, 1.f};
             commands->ClearRenderTargetView(handle, rgba, 1, &patch.rect);
         }
@@ -353,29 +360,37 @@ void set_phase(State& state, int phase) {
         Sleep(10);
     }
 }
-double validate(const ImageBuffer& image, const Options& o, const std::vector<Patch>& scene, int phase) {
+struct FrameValidation {
+    int left, right, sky;
+    int marker_contrast(int phase) const { return phase % 2 ? left - right : right - left; }
+    int bright_against_sky(int phase) const { return (phase % 2 ? left : right) - sky; }
+    int dark_against_sky(int phase) const { return (phase % 2 ? right : left) - sky; }
+    bool matches(int phase) const {
+        return marker_contrast(phase) >= MinimumMarkerContrast &&
+            bright_against_sky(phase) >= MinimumMarkerContrast &&
+            dark_against_sky(phase) <= SkyTolerance;
+    }
+};
+int median_luma(const ImageBuffer& image, size_t stride, int x, int y) {
+    std::array<int, 9> samples{};
+    size_t i = 0;
+    for (int dy : {-2, 0, 2}) for (int dx : {-2, 0, 2}) {
+        const auto* bgr = image.data + (y + dy) * stride + (x + dx) * image.channels;
+        samples[i++] = (29 * bgr[0] + 150 * bgr[1] + 77 * bgr[2]) / 256;
+    }
+    std::sort(samples.begin(), samples.end());
+    return samples[samples.size() / 2];
+}
+FrameValidation validate(const ImageBuffer& image, const Options& o) {
     if (!image.data || image.width != o.width || image.height != o.height || (image.channels != 3 && image.channels != 4))
         throw std::runtime_error("Invalid image dimensions or channels");
     int step = image.step > 0 ? image.step : image.width * image.channels;
     if (step < image.width * image.channels) throw std::runtime_error("Invalid image stride");
-    double maximum = 0;
-    auto notice = notice_layout(o.width, o.height);
-    std::vector<POINT> points;
-    for (int row = 0; row < 6; ++row) for (int col = 0; col < 8; ++col)
-        points.push_back({(2 * col + 1) * image.width / 16, (2 * row + 1) * image.height / 12});
-    points.push_back({image.width * 72 / 100, image.height * 24 / 100}); // Fresh-frame marker.
-    for (auto center : points) {
-        for (int dy : {-2, 0, 2}) for (int dx : {-2, 0, 2}) {
-            int x = center.x + dx, y = center.y + dy;
-            // Text is localized and antialiased; validate the landscape and moon instead.
-            if (x >= notice.x && x < notice.x + notice.width &&
-                y >= notice.y && y < notice.y + notice.height) continue;
-            auto expected = scene_color(scene, center.x + dx, center.y + dy, phase);
-            auto pixel = image.data + (center.y + dy) * step + (center.x + dx) * image.channels;
-            for (int c = 0; c < 3; ++c) maximum = std::max(maximum, double(std::abs(pixel[2 - c] - expected[c])));
-        }
-    }
-    return maximum;
+    int cx = o.width * 72 / 100, cy = o.height * 24 / 100;
+    int radius = moon_radius(o.width, o.height);
+    return {median_luma(image, step, cx - radius / 2, cy),
+            median_luma(image, step, cx + radius / 2, cy),
+            median_luma(image, step, cx + radius * 2, cy)};
 }
 int self_test() {
     // Deterministic validator regression without a desktop or GPU (also run during release builds).
@@ -402,17 +417,29 @@ int self_test() {
         int stride = o.width * channels + 8;
         std::vector<unsigned char> pixels(stride * o.height, 255);
         ImageBuffer image{pixels.data(), o.width, o.height, channels, stride};
-        if (validate(image, o, scene, 0) <= ColorTolerance) return 1; // White frames must fail.
+        if (validate(image, o).matches(0)) return 1; // Uniform white.
         std::fill(pixels.begin(), pixels.end(), static_cast<unsigned char>(0));
-        if (validate(image, o, scene, 0) <= ColorTolerance) return 1; // Dark is not the same as blank.
-        for (int y = 0; y < o.height; ++y) for (int x = 0; x < o.width; ++x) {
-            auto color = scene_color(scene, x, y, 0);
-            for (int c = 0; c < 3; ++c) pixels[y * stride + x * channels + c] = static_cast<unsigned char>(color[2-c]);
+        if (validate(image, o).matches(0)) return 1; // Uniform black.
+        for (int phase : {0, 1}) for (bool filtered : {false, true}) {
+            for (int y = 0; y < o.height; ++y) for (int x = 0; x < o.width; ++x) {
+                auto color = scene_color(scene, x, y, phase);
+                for (int c = 0; c < 3; ++c) {
+                    int value = color[2-c];
+                    if (filtered) value = 55 + 12 * c + value * value / 256;
+                    pixels[y * stride + x * channels + c] = static_cast<unsigned char>(value);
+                }
+            }
+            auto score = validate(image, o);
+            if (!score.matches(phase) || score.matches(1 - phase)) return 1;
+            // A single damaged pixel must not outweigh the marker neighborhood.
+            int x = o.width * 72 / 100 - moon_radius(o.width, o.height) / 2;
+            int y = o.height * 24 / 100;
+            std::fill_n(pixels.data() + y * stride + x * channels, 3, 255);
+            if (!validate(image, o).matches(phase)) return 1;
         }
-        if (validate(image, o, scene, 0) != 0 || validate(image, o, scene, 1) <= ColorTolerance) return 1;
         image.width = 1;
         bool rejected = false;
-        try { validate(image, o, scene, 0); } catch (const std::runtime_error&) { rejected = true; }
+        try { validate(image, o); } catch (const std::runtime_error&) { rejected = true; }
         if (!rejected) return 1;
     }
     return 0;
@@ -421,12 +448,11 @@ void benchmark(HWND window, const Options& o, State& state) {
     std::vector<Result> results;
     try {
         CaptureLibrary api; api.load(o.dll);
-        auto scene = make_scene(o.width, o.height);
-        int phase = 0;
         const std::array<const char*, 6> modes = {"gdi", "framepool", "dxgi_desktop_dup", "dxgi_desktop_dup_window", "printwindow", "screendc"};
         for (size_t method = 0; method < modes.size(); ++method) {
             if (state.stop) throw std::runtime_error("Test window closed");
             Result r; r.mode = modes[method];
+            int phase = static_cast<int>(method) * 2;
             try {
                 set_phase(state, phase);
                 CaptureManager manager{api, api.create(window, uint64_t{1} << method)};
@@ -436,22 +462,26 @@ void benchmark(HWND window, const Options& o, State& state) {
                 for (int pattern = 0; pattern < 2; ++pattern) {
                     if (pattern) ++phase;
                     set_phase(state, phase);
-                    for (int sample = 0; sample < 3; ++sample) {
-                        bool matched = false;
-                        for (int attempt = 0; attempt < (sample == 0 ? 5 : 1); ++attempt) {
-                            if (state.stop) throw std::runtime_error("Test window closed");
-                            ImageBuffer image{}; auto started = Clock::now();
-                            bool captured = api.capture(manager.value, &image) != 0;
-                            auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
-                            auto error = captured ? validate(image, o, scene, phase) : 256;
-                            if (error <= ColorTolerance) {
-                                r.error_max = std::max(r.error_max, error);
-                                r.samples.push_back(elapsed); matched = true; break;
+                    auto deadline = Clock::now() + SamplingWindow;
+                    size_t target = static_cast<size_t>(pattern + 1) * 3;
+                    do {
+                        if (state.stop) throw std::runtime_error("Test window closed");
+                        ImageBuffer image{}; auto started = Clock::now();
+                        bool captured = api.capture(manager.value, &image) != 0;
+                        auto elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
+                        if (captured) {
+                            auto score = validate(image, o);
+                            if (score.matches(phase)) {
+                                int contrast = score.marker_contrast(phase);
+                                r.min_marker_contrast = r.samples.empty()
+                                    ? contrast : std::min(r.min_marker_contrast, contrast);
+                                r.samples.push_back(elapsed);
+                                continue;
                             }
-                            if (sample == 0 && attempt < 4) Sleep(25); // Drain stale WGC frames.
                         }
-                        if (!matched) throw std::runtime_error("Color pattern mismatch or stale frame");
-                    }
+                        std::this_thread::sleep_for(RetryInterval);
+                    } while (r.samples.size() < target && Clock::now() < deadline);
+                    if (r.samples.size() < target) throw std::runtime_error("No matching live frames before sampling deadline");
                 }
                 r.valid = true;
             } catch (const std::exception& error) { r.error = error.what(); }

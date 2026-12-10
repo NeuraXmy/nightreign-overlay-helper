@@ -84,6 +84,20 @@ def test_fastest_method_must_pass_both_patterns():
     assert detection.select_fastest(valid_report()) == "framepool"
 
 
+@pytest.mark.parametrize("score", [8, 130, 7, 256, float("nan"), None])
+def test_v2_benchmark_ranks_only_methods_with_valid_marker_contrast(score):
+    report = valid_report()
+    report["version"] = 2
+    for result in report["results"]:
+        result.pop("max_color_error")
+        result["min_marker_contrast"] = score
+    if score in (8, 130):
+        assert detection.select_fastest(report) == "framepool"
+    else:
+        with pytest.raises(ValueError):
+            detection.select_fastest(report)
+
+
 @pytest.mark.parametrize("error", [12, 13])
 def test_dark_pattern_uses_stricter_color_tolerance(error):
     report = valid_report()

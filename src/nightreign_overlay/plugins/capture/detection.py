@@ -43,8 +43,9 @@ def helper_path() -> Path:
 
 def select_fastest(report: object) -> str:
     """Accept only a complete, well-formed two-phase benchmark; never rank failed samples."""
-    if not isinstance(report, dict) or report.get("version") != 1:
+    if not isinstance(report, dict) or report.get("version") not in (1, 2):
         raise ValueError("Invalid capture benchmark format")
+    legacy = report["version"] == 1
     if report.get("complete") is not True or report.get("renderer") != "D3D12/flip-discard":
         raise ValueError("Incomplete DirectX benchmark")
     if report.get("error"):
@@ -64,13 +65,13 @@ def select_fastest(report: object) -> str:
         if result.get("valid") is not True:
             continue
         samples = result.get("samples_ms")
-        error = result.get("max_color_error")
+        score = result.get("max_color_error" if legacy else "min_marker_contrast")
+        lower, upper = (0, 12) if legacy else (8, 255)
         if (
             result.get("error")
-            or not isinstance(error, int | float)
-            or isinstance(error, bool)
-            or not math.isfinite(error)
-            or not 0 <= error <= 12
+            or not isinstance(score, int | float)
+            or isinstance(score, bool)
+            or not lower <= score <= upper
             or not isinstance(samples, list)
             or len(samples) != 6
             or any(
