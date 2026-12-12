@@ -16,8 +16,8 @@ from nightreign_overlay.core.diagnostics import DiagnosticArchive, create_diagno
 from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.core.paths import user_data_dir
-from nightreign_overlay.plugins.steam_recovery.api import recovery_directory
 from nightreign_overlay.plugins.map_detect.issue_reports import list_issue_reports
+from nightreign_overlay.plugins.steam_recovery.api import recovery_directory
 
 log = get_logger(__name__)
 

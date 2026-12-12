@@ -35,4 +35,3 @@ class MapIdListModel(QAbstractListModel):
         self.beginResetModel()
         self._ids = ids
         self.endResetModel()
-

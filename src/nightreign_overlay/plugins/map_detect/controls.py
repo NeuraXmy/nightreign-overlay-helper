@@ -8,8 +8,8 @@ from PyQt6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QPaintEvent
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QLayout, QPushButton, QVBoxLayout, QWidget
 from qfluentwidgets import FluentIcon, Theme
-from nightreign_overlay.core.log import get_logger
 
+from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.plugins.map_detect.manual_filter import ManualFilterOverlay
 from nightreign_overlay.plugins.map_detect.overlay import MapInfoOverlay
 from nightreign_overlay.ui.overlay import OverlayConfig, OverlayWindow
@@ -234,7 +234,8 @@ class MapControlsOverlay(OverlayWindow):
             group.setFixedHeight(available_height)
             group.layout().setSpacing(round(6 * scale))
         self.issue_status.setStyleSheet(
-            f"QLabel {{ color: #ffffff; background-color: #000000; font-size: {max(1, round(15 * scale))}px; padding: {max(1, round(2 * scale))}px; }}"
+            f"QLabel {{ color: #ffffff; background-color: #000000; "
+            f"font-size: {max(1, round(15 * scale))}px; padding: {max(1, round(2 * scale))}px; }}"
         )
         for button in (self.issue_button, self.issue_button_second_row):
             button.setMinimumWidth(0)

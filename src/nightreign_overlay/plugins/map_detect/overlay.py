@@ -281,7 +281,6 @@ class MapIssueOverlay(OverlayWindow):
     """Clickable issue-report control positioned over the map's upper-right corner."""
 
     def __init__(self, source: MapInfoOverlay, tr: Callable[..., str], callback: Callable[[], None]) -> None:
-        from PyQt6.QtWidgets import QHBoxLayout
 
         self.source = source
         config = OverlayConfig("", {"input_mode": "locked"}, lambda *_: None)
@@ -314,7 +313,9 @@ class MapIssueOverlay(OverlayWindow):
         if self._disposing:
             return
         self.setFixedSize(self.source.width(), self.source.height())
-        self._button.setStyleSheet("QPushButton { color: white; background: rgba(0,0,0,170); border: 0; padding: 3px 6px; }")
+        self._button.setStyleSheet(
+            "QPushButton { color: white; background: rgba(0,0,0,170); border: 0; padding: 3px 6px; }"
+        )
         self._status.setStyleSheet("QLabel { color: white; background: rgba(0,0,0,170); padding: 2px 4px; }")
         self._button.setFixedHeight(max(18, round(24 * self.source.width() / 750)))
         self._move_to(self.source.pos())
@@ -322,11 +323,16 @@ class MapIssueOverlay(OverlayWindow):
         self.update_visibility()
 
     def should_be_visible(self) -> bool:
-        return bool(self.source.overlay_images) and self.source.isVisible() and self.source.should_be_visible()
+        return (
+            bool(self.source.overlay_images) and self.source.isVisible() and self.source.should_be_visible()
+        )
 
     def eventFilter(self, watched: object, event: object) -> bool:
         if watched is self.source and getattr(event, "type", lambda: None)() in (
-            QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide
+            QEvent.Type.Move,
+            QEvent.Type.Resize,
+            QEvent.Type.Show,
+            QEvent.Type.Hide,
         ):
             QTimer.singleShot(0, self.sync_from_map)
         return super().eventFilter(watched, event)

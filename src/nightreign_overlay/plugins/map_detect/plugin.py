@@ -29,11 +29,11 @@ from nightreign_overlay.plugins.map_detect.browser import MapBrowserWindow
 from nightreign_overlay.plugins.map_detect.config import MapDetectConfig, MapDetectionSettings
 from nightreign_overlay.plugins.map_detect.controls import MapControlsOverlay
 from nightreign_overlay.plugins.map_detect.detector import MapDetector, MapDetectParam, MapDetectResult
+from nightreign_overlay.plugins.map_detect.issue_reports import save_issue_report
 from nightreign_overlay.plugins.map_detect.localization import load_names
 from nightreign_overlay.plugins.map_detect.manual_catalog import ManualFilterCatalog, NamedPoint, PoiChoice
 from nightreign_overlay.plugins.map_detect.manual_filter import ManualFilterOverlay
 from nightreign_overlay.plugins.map_detect.map_info import MapPattern, Position
-from nightreign_overlay.plugins.map_detect.issue_reports import save_issue_report
 from nightreign_overlay.plugins.map_detect.overlay import MapInfoOverlay, MapOverlayState
 from nightreign_overlay.plugins.map_detect.resources import GAME_VERSIONS, terrain_ids
 from nightreign_overlay.plugins.map_detect.stability import MapStability, map_stability_sample
@@ -619,7 +619,9 @@ class MapDetectPlugin(Plugin):
         self.ctx.log.info(
             "Saving map issue report for map #%s (game map screenshot: %s, overlay: %s)",
             self._issue_pattern_id,
-            "available" if self._issue_game_image is not None and self._issue_game_image.size else "unavailable",
+            "available"
+            if self._issue_game_image is not None and self._issue_game_image.size
+            else "unavailable",
             "available",
         )
         try:
