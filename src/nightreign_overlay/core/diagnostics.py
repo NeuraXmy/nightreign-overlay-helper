@@ -50,7 +50,7 @@ def create_diagnostic_archive(
     if destination == (root / "settings.yaml").resolve():
         raise ValueError("The archive destination would overwrite the application settings")
     sources: list[tuple[Path, str, bool]] = []
-    for group in ("logs", "debug", "capture-tests", "commendations"):
+    for group in ("logs", "debug", "capture-tests", "commendations", "map_issue_reports"):
         directory = root / group
         if not directory.exists() or directory.is_symlink() or not directory.resolve().is_relative_to(root):
             continue

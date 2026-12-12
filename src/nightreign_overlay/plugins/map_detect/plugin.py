@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime
 from enum import Enum
 from typing import Any
 
@@ -12,7 +13,7 @@ import numpy as np
 from PyQt6.QtCore import QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon, PushSettingCard
+from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition, PushSettingCard
 
 from nightreign_overlay.core.debug import DebugImageApi
 from nightreign_overlay.core.failure_streak import FailureStreak
@@ -32,7 +33,9 @@ from nightreign_overlay.plugins.map_detect.localization import load_names
 from nightreign_overlay.plugins.map_detect.manual_catalog import ManualFilterCatalog, NamedPoint, PoiChoice
 from nightreign_overlay.plugins.map_detect.manual_filter import ManualFilterOverlay
 from nightreign_overlay.plugins.map_detect.map_info import MapPattern, Position
+from nightreign_overlay.plugins.map_detect.issue_reports import save_issue_report
 from nightreign_overlay.plugins.map_detect.overlay import MapInfoOverlay, MapOverlayState
+from nightreign_overlay.plugins.map_detect.resources import GAME_VERSIONS, terrain_ids
 from nightreign_overlay.plugins.map_detect.stability import MapStability, map_stability_sample
 from nightreign_overlay.plugins.region.api import RegionApi, RegionStatus
 from nightreign_overlay.ui.components import (
@@ -66,7 +69,6 @@ _ACTIONS = (
     "manual_filter",
     "force_display",
 )
-_EARTH_SHIFTING_IDS = tuple(range(6))
 # Manual filtering can be applied early once this few candidate maps remain.
 _MANUAL_APPLY_LIMIT = 5
 
@@ -122,6 +124,7 @@ class MapDetectPlugin(Plugin):
 
     def on_load(self) -> None:
         self.config = self.ctx.config(MapDetectConfig)
+        self._game_version = self.config.game_version.value
         self._window_config = self.ctx.config(OverlayConfig, "window")
         self._window_config.input_mode.set("passthrough")
         self._overlay: MapInfoOverlay | None = None
@@ -149,6 +152,11 @@ class MapDetectPlugin(Plugin):
         self._last_match = 0.0
         self._completed.connect(self._on_completed, Qt.ConnectionType.QueuedConnection)
         self._browser: MapBrowserWindow | None = None
+        self._issue_game_image: np.ndarray | None = None
+        self._issue_pattern_id: int | None = None
+        self._issue_error: int | None = None
+        self._issue_captured_at: float | None = None
+        self._issue_recognized_at: datetime | None = None
 
     def on_activate(self) -> None:
         self._detection_failures = FailureStreak(self.ctx.log, "Map detection")
@@ -162,10 +170,10 @@ class MapDetectPlugin(Plugin):
         manager = self.ctx.services.require(OverlayManager)
         self._overlay = MapInfoOverlay(manager, self._window_config, self.ctx.tr)
         self.ctx.on_cleanup(self._overlay.dispose)
-        names = load_names(self.ctx.language)
+        names = load_names(self.ctx.language, game_version=self._game_version)
         earth_shiftings = [
             (earth_shifting, names.get(200000 + earth_shifting, str(earth_shifting)))
-            for earth_shifting in _EARTH_SHIFTING_IDS
+            for earth_shifting in terrain_ids(self._game_version)
         ]
         nightlords = [(nightlord, names.get(100000 + nightlord, str(nightlord))) for nightlord in range(10)]
         self._manual_overlay = ManualFilterOverlay(manager, self.ctx.tr, earth_shiftings, nightlords)
@@ -194,6 +202,8 @@ class MapDetectPlugin(Plugin):
         self.ctx.subscribe(FrameCaptured, self._on_frame)
         hotkeys = self.ctx.services.require(HotkeyApi)
         for action, callback in self._callbacks().items():
+            if action not in _ACTIONS:
+                continue
             key = f"{self.id}.{action}"
             hotkeys.register(key, HotkeyBinding(None), callback)
             self.ctx.on_cleanup(lambda key=key: hotkeys.unregister(key))
@@ -243,6 +253,7 @@ class MapDetectPlugin(Plugin):
             "previous_crystal": lambda: self._cycle("last_crystal_layout"),
             "manual_filter": self._toggle_manual_filter,
             "force_display": self._toggle_force_display,
+            "issue_report": self._record_map_issue,
         }
 
     def _overlay_accepts_hotkeys(self) -> bool:
@@ -331,7 +342,7 @@ class MapDetectPlugin(Plugin):
         self._manual_filtering = True
         self._stability.reset()
         if self._manual_catalog is None:
-            self._manual_catalog = ManualFilterCatalog.load(self.ctx.language)
+            self._manual_catalog = ManualFilterCatalog.load(self.ctx.language, self._game_version)
         self._manual_overlay.set_catalog(self._manual_catalog)
         self._manual_overlay.reset_selection()
         self._rematch_manual_filter()
@@ -594,6 +605,42 @@ class MapDetectPlugin(Plugin):
     def _notify_map_failure(self, key: str) -> None:
         self.ctx.publish(DiagnosticNotice(self.ctx.tr("plugin.name"), core_tr(f"diagnostics.{key}")))
 
+    def _record_map_issue(self) -> None:
+        if (
+            self._controls is None
+            or self._overlay is None
+            or self._issue_pattern_id is None
+            or not self._overlay.overlay_images
+            or self._overlay.map_pattern_idx is None
+            or self._overlay.map_pattern_idx >= len(self._overlay.overlay_images)
+        ):
+            self.ctx.log.warning("Map issue report requested without a completed map recognition result")
+            return
+        self.ctx.log.info(
+            "Saving map issue report for map #%s (game map screenshot: %s, overlay: %s)",
+            self._issue_pattern_id,
+            "available" if self._issue_game_image is not None and self._issue_game_image.size else "unavailable",
+            "available",
+        )
+        try:
+            save_issue_report(
+                self._issue_game_image,
+                self._overlay.overlay_images[self._overlay.map_pattern_idx],
+                game_version=self._game_version,
+                map_id=self._issue_pattern_id,
+                recognized_at=self._issue_recognized_at or datetime.now().astimezone(),
+                error=self._issue_error,
+            )
+        except Exception:
+            self.ctx.log.exception("Failed to save map recognition issue report")
+            return
+        self.ctx.log.info(
+            "Map issue report saved for map #%s (game map screenshot: %s, overlay: saved)",
+            self._issue_pattern_id,
+            "saved" if self._issue_game_image is not None and self._issue_game_image.size else "not saved",
+        )
+        self._controls.show_issue_status()
+
     def _complete_manual_auto_recognition(self, job: _Job, result: MapDetectResult) -> None:
         overlay = self._manual_overlay
         catalog = self._manual_catalog
@@ -723,7 +770,9 @@ class MapDetectPlugin(Plugin):
     def _run_job(self, job: _Job) -> MapDetectResult:
         # Only this single worker accesses detector caches. No Qt object is read or mutated here.
         if self._detector is None:
-            self._detector = MapDetector(job.settings, language=self.ctx.language)
+            self._detector = MapDetector(
+                job.settings, language=self.ctx.language, game_version=self._game_version
+            )
         self._detector.config = job.settings
         image = (
             normalize_image(job.image)
@@ -907,6 +956,11 @@ class MapDetectPlugin(Plugin):
             self._complete_manual_auto_recognition(job, result)
         elif job.stage == "draw":
             self._last_match = time.monotonic()
+            self._issue_game_image = job.image.copy() if job.image.size else None
+            self._issue_pattern_id = result.patterns[0].id if result.patterns else None
+            self._issue_error = result.pattern_errors[0] if result.pattern_errors else None
+            self._issue_captured_at = job.captured_at
+            self._issue_recognized_at = datetime.now().astimezone()
             self._overlay.update_ui_state(
                 MapOverlayState(
                     overlay_images=result.overlay_images,
@@ -991,6 +1045,11 @@ class MapDetectPlugin(Plugin):
                 )
         else:
             self._last_match = time.monotonic()
+            self._issue_game_image = job.image.copy() if job.image.size else None
+            self._issue_pattern_id = result.patterns[0].id if result.patterns else None
+            self._issue_error = result.pattern_errors[0] if result.pattern_errors else None
+            self._issue_captured_at = job.captured_at
+            self._issue_recognized_at = datetime.now().astimezone()
             self._overlay.update_ui_state(
                 MapOverlayState(
                     overlay_images=result.overlay_images,
@@ -1036,6 +1095,8 @@ class MapDetectPlugin(Plugin):
         shortcuts = SettingSection(self.ctx.tr("settings.hotkeys"))
         hotkeys = self.ctx.services.require(HotkeyApi)
         for action, callback in self._callbacks().items():
+            if action not in _ACTIONS:
+                continue
             calibrate = action == "calibrate_region"
             section = basic if calibrate else shortcuts
             section.addCards(
@@ -1095,6 +1156,15 @@ class MapDetectPlugin(Plugin):
         )
         browse_card.button.clicked.connect(self._open_browser)
         basic.addCards(browse_card)
+        version_card = ConfigChoiceCard(
+            self.config.game_version,
+            [(version, self.ctx.tr(f"settings.game_version.{version}")) for version in GAME_VERSIONS],
+            FluentIcon.GLOBE,
+            self.ctx.tr("settings.game_version.title"),
+            self.ctx.tr("settings.game_version.content"),
+        )
+        version_card.comboBox.currentIndexChanged.connect(self._show_version_restart_hint)
+        basic.addCards(version_card)
         panel.addSection(basic)
         panel.addSection(shortcuts)
         advanced = SettingSection(self.ctx.tr("settings.advanced"))
@@ -1202,9 +1272,22 @@ class MapDetectPlugin(Plugin):
         panel.addSection(advanced)
         return panel
 
+    def _show_version_restart_hint(self, _index: int) -> None:
+        if self.config.game_version.value == self._game_version:
+            return
+        combo = self.sender()
+        if isinstance(combo, QWidget):
+            InfoBar.warning(
+                self.ctx.tr("settings.game_version.title"),
+                self.ctx.tr("settings.game_version.restart"),
+                duration=6000,
+                position=InfoBarPosition.TOP,
+                parent=combo.window(),
+            )
+
     def _open_browser(self) -> None:
         if self._browser is None:
-            self._browser = MapBrowserWindow(self.ctx.tr, self.ctx.language)
+            self._browser = MapBrowserWindow(self.ctx.tr, self.ctx.language, game_version=self._game_version)
         self._browser.show()
         self._browser.raise_()
         self._browser.activateWindow()

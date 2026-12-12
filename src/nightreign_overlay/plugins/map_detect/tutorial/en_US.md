@@ -2,6 +2,8 @@
 
 By recognizing special terrain, Nightlord portraits, and site types on the map, this feature filters map seeds and displays detailed site information for the matching seed. It supports all maps, including DLC maps, as well as hidden Nightlords and events where map details are hidden (manual filtering may be required).
 
+To recognize maps from the Kimi Order Pack, switch the game version in the Map Information settings.
+
 ## Notice
 
 This feature can **significantly affect normal gameplay**. It is not recommended for public matchmaking or for use without good communication with your teammates.

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from nightreign_overlay.core.config import BoolOption, ChoiceOption, ConfigGroup, Option, RangeOption
+from nightreign_overlay.plugins.map_detect.resources import GAME_VERSIONS, VANILLA
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,7 @@ class MapDetectionSettings:
 class MapDetectConfig(ConfigGroup):
     """Keep the original advanced parameters available in settings.yaml without changing their scale."""
 
+    game_version = ChoiceOption(VANILLA, GAME_VERSIONS)
     poi_algorithm = ChoiceOption("cnn", ("template", "cnn"))
     earth_shifting_algorithm = ChoiceOption("ncc", ("ncc", "template"))
     return_topk = RangeOption(3, 1, 10)

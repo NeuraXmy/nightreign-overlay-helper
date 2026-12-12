@@ -27,6 +27,8 @@ manual_filter:
   apply_now: 立即套用
   no_match: 篩選結果為空，請重新設定
 overlay:
+  issue_report: 地圖資訊有問題？點這裡
+  issue_recorded: 已記錄目前辨識資訊，遊戲結束後可前往「關於」頁面填寫問題回報
   result: 辨識結果：{index}/{total}
   crystal: 結晶配置：
   all: 全部
@@ -56,6 +58,12 @@ drawing:
   day2_circle: Day2 首次縮圈位置：{position}
   event: 特殊事件：{name}
 settings:
+  game_version:
+    title: 切換遊戲版本
+    content: 選擇地圖資料使用的遊戲版本。重新啟動工具後生效。
+    vanilla: 原版
+    mmv_2_19: MMV-2.19（基米律法整合包）
+    restart: 已儲存遊戲版本，請重新啟動工具以套用變更。
   browser:
     all_terrains: 所有地形
     card_title: 查詢指定地圖

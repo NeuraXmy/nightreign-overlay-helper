@@ -33,10 +33,17 @@ def _read_name_table(path: Path) -> dict[int, str]:
 
 @pytest.mark.parametrize("language", i18n.available_languages())
 def test_shipped_name_tables_cover_all_chinese_ids(language):
-    reference = _read_name_table(localization.I18N_DIR / "zh_CN-names.csv")
-    names = _read_name_table(localization.I18N_DIR / f"{language}-names.csv")
+    reference = _read_name_table(localization.NAMES_DIR / "vanilla" / "zh_CN-names.csv")
+    names = _read_name_table(localization.NAMES_DIR / "vanilla" / f"{language}-names.csv")
     assert sorted(reference.keys() - names.keys()) == [], f"{language}: missing name IDs"
     assert sorted(names.keys() - reference.keys()) == [], f"{language}: name IDs missing from zh_CN"
+
+
+def test_mmv_name_tables_cover_mmv_chinese_ids():
+    reference = _read_name_table(localization.NAMES_DIR / "mmv_2_19" / "zh_CN-names.csv")
+    for language in ("en_US", "ja_JP", "zh_TW"):
+        names = _read_name_table(localization.NAMES_DIR / "mmv_2_19" / f"{language}-names.csv")
+        assert sorted(reference.keys() - names.keys()) == [], f"{language}: missing MMV name IDs"
 
 
 def test_names_fallback_by_file_id_and_blank_name(tmp_path):

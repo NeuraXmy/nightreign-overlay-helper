@@ -140,6 +140,7 @@ settings:
     export_success: 已导出所有设置。
     failed: 操作失败，请检查设置文件格式、内容以及文件读写权限。原有设置文件未被替换。
   diagnostic_export:
+    map_issue_record: "地图识别信息已记录：{time} - {version} - 地图ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 问题反馈
     content: 填写问题描述、附加图片，并导出用于反馈的 ZIP 压缩包

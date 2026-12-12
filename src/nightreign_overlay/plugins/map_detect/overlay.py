@@ -9,9 +9,9 @@ from datetime import timedelta
 from functools import partial
 
 from PIL import Image
-from PyQt6.QtCore import QRect, QSize, Qt, QTimer
+from PyQt6.QtCore import QEvent, QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPixmap
-from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QSizePolicy, QVBoxLayout
+from PyQt6.QtWidgets import QGraphicsDropShadowEffect, QLabel, QPushButton, QSizePolicy, QVBoxLayout
 
 from nightreign_overlay.core.screens import mapping_for_rect
 from nightreign_overlay.plugins.map_detect.crystal_layout import CrystalLayoutLayer
@@ -274,4 +274,65 @@ class MapInfoOverlay(OverlayWindow):
 
     def dispose(self) -> None:
         self._timer.stop()
+        super().dispose()
+
+
+class MapIssueOverlay(OverlayWindow):
+    """Clickable issue-report control positioned over the map's upper-right corner."""
+
+    def __init__(self, source: MapInfoOverlay, tr: Callable[..., str], callback: Callable[[], None]) -> None:
+        from PyQt6.QtWidgets import QHBoxLayout
+
+        self.source = source
+        config = OverlayConfig("", {"input_mode": "locked"}, lambda *_: None)
+        super().__init__(source.manager, config, tr("overlay.issue_report"), QSize(1, 1))
+        self._tr = tr
+        self._button = QPushButton(tr("overlay.issue_report"), self)
+        self._button.clicked.connect(callback)
+        self._status = QLabel("", self)
+        self._status.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self._status.setWordWrap(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self._button, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addWidget(self._status, alignment=Qt.AlignmentFlag.AlignRight)
+        source.installEventFilter(self)
+        source._timer.timeout.connect(self.sync_from_map)
+        self._status_timer = QTimer(self)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.timeout.connect(lambda: self._status.setText(""))
+        # This auxiliary control follows the map and must not alter the public overlay window list.
+        source.manager.unregister(self)
+        self.sync_from_map()
+
+    def show_status(self) -> None:
+        self._status.setText(self._tr("overlay.issue_recorded"))
+        self._status_timer.start(5000)
+
+    def sync_from_map(self, *_: object) -> None:
+        if self._disposing:
+            return
+        self.setFixedSize(self.source.width(), self.source.height())
+        self._button.setStyleSheet("QPushButton { color: white; background: rgba(0,0,0,170); border: 0; padding: 3px 6px; }")
+        self._status.setStyleSheet("QLabel { color: white; background: rgba(0,0,0,170); padding: 2px 4px; }")
+        self._button.setFixedHeight(max(18, round(24 * self.source.width() / 750)))
+        self._move_to(self.source.pos())
+        self.setWindowOpacity(self.source.windowOpacity())
+        self.update_visibility()
+
+    def should_be_visible(self) -> bool:
+        return bool(self.source.overlay_images) and self.source.isVisible() and self.source.should_be_visible()
+
+    def eventFilter(self, watched: object, event: object) -> bool:
+        if watched is self.source and getattr(event, "type", lambda: None)() in (
+            QEvent.Type.Move, QEvent.Type.Resize, QEvent.Type.Show, QEvent.Type.Hide
+        ):
+            QTimer.singleShot(0, self.sync_from_map)
+        return super().eventFilter(watched, event)
+
+    def dispose(self) -> None:
+        self.source.removeEventFilter(self)
+        self.source._timer.timeout.disconnect(self.sync_from_map)
+        self._status_timer.stop()
         super().dispose()

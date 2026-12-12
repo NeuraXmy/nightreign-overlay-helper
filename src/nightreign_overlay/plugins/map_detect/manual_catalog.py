@@ -10,16 +10,17 @@ from enum import Enum
 from PIL import Image
 
 from nightreign_overlay.plugins.map_detect.detector import (
-    CTYPE_SUBICON_MAP,
     SUBICON_IMAGES,
     Attribute,
     Condition,
     PoiCategoryInfo,
     build_poi_categories,
-    get_poi_key,
     load_default_map_info,
+    poi_key_for,
+    poi_subicon_for,
 )
 from nightreign_overlay.plugins.map_detect.map_info import MapInfo, MapPattern, Position
+from nightreign_overlay.plugins.map_detect.resources import VANILLA
 
 EMPTY = 0  # Base group meaning "no stronghold"; matches the detector's empty POI category.
 NONE: None = None  # Explicitly require the stronghold to have no badge.
@@ -38,20 +39,6 @@ UNSET = Unset.UNSET  # Badge not chosen: any badge (or none) matches the base.
 class NamedPoint:
     kind: str  # "boss" or "castle"; independent of a POI at the same coordinate.
     pos: Position
-
-
-def is_boss_type(ctype: int) -> bool:
-    text = str(ctype)
-    return (
-        text.startswith(("45", "46"))
-        and not text.startswith("460")
-        and (ctype == 45510 or ctype // 1000 != 45)
-        and ctype != 46780
-    )
-
-
-def is_castle_type(ctype: int) -> bool:
-    return str(ctype).startswith("494") and ctype != 49400
 
 
 @dataclass(frozen=True)
@@ -86,8 +73,8 @@ class ManualFilterCatalog:
         self._pools: dict[tuple[int | None, int | None], list[MapPattern]] = {}
 
     @classmethod
-    def load(cls, language: str) -> ManualFilterCatalog:
-        info = load_default_map_info(language)
+    def load(cls, language: str, game_version: str = VANILLA) -> ManualFilterCatalog:
+        info = load_default_map_info(language, game_version)
         all_poi_images, poi_cate_info = build_poi_categories(info)
         return cls(info, all_poi_images, poi_cate_info)
 
@@ -108,25 +95,29 @@ class ManualFilterCatalog:
         return SUBICON_IMAGES[subicon]
 
     def value(self, pattern: MapPattern, pos: Position | NamedPoint) -> tuple[int, Subicon]:
+        return next(iter(self.values(pattern, pos)))
+
+    def values(self, pattern: MapPattern, pos: Position | NamedPoint) -> tuple[tuple[int, Subicon], ...]:
         if isinstance(pos, NamedPoint):
-            construct = pattern.pos_constructions.get(pos.pos)
-            predicate = is_boss_type if pos.kind == "boss" else is_castle_type
-            ctype = construct.type if construct and predicate(construct.type) else EMPTY
-            return ctype, None
-        construct = pattern.pos_constructions.get(pos)
-        ctype = construct.type if construct is not None else 0
-        if ctype not in self._poi_types:
-            ctype = 0
-        return self.choice_from_ctype(ctype).base, CTYPE_SUBICON_MAP.get(ctype)
+            predicate = self.info.is_boss_type if pos.kind == "boss" else self.info.is_castle_type
+            return tuple((c.type, None) for c in pattern.constructions_at(pos.pos) if predicate(c.type)) or (
+                (EMPTY, None),
+            )
+        return tuple(
+            (self.choice_from_ctype(c.type).base, poi_subicon_for(self.info, c.type))
+            for c in pattern.constructions_at(pos)
+            if c.type in self._poi_types
+            and not (self.info.categories and pattern.earth_shifting == 4 and c.is_underground)
+        ) or ((EMPTY, None),)
 
     def choice_from_ctype(self, ctype: int) -> PoiChoice:
         """Explicit choice equivalent to a recognized construct type."""
         if ctype == 0:
             return PoiChoice(EMPTY, None)
-        poi_key = get_poi_key(ctype)
+        poi_key = poi_key_for(self.info, ctype)
         if poi_key is None or poi_key not in self._group_of:
             return PoiChoice(EMPTY, None)
-        return PoiChoice(self._group_of[poi_key], CTYPE_SUBICON_MAP.get(ctype))
+        return PoiChoice(self._group_of[poi_key], poi_subicon_for(self.info, ctype))
 
     # Queries ------------------------------------------------------------------------------------
 
@@ -157,10 +148,10 @@ class ManualFilterCatalog:
         patterns = self.info.patterns if earth_shifting is None else self._pool(earth_shifting, nightlord)
         points = set()
         for pattern in patterns:
-            for pos, construct in pattern.pos_constructions.items():
-                if is_boss_type(construct.type):
+            for pos, construct in pattern.constructions():
+                if self.info.is_boss_type(construct.type):
                     points.add(NamedPoint("boss", pos))
-                elif is_castle_type(construct.type):
+                elif self.info.is_castle_type(construct.type):
                     points.add(NamedPoint("castle", pos))
         return sorted(points, key=lambda point: (point.kind, point.pos))
 
@@ -188,7 +179,10 @@ class ManualFilterCatalog:
         return [
             pattern
             for pattern in self._pool(earth_shifting, nightlord)
-            if all(choice.accepts(self.value(pattern, pos)) for pos, choice in constraints)
+            if all(
+                any(choice.accepts(value) for value in self.values(pattern, pos))
+                for pos, choice in constraints
+            )
         ]
 
     def base_options(
@@ -200,8 +194,9 @@ class ManualFilterCatalog:
     ) -> list[int]:
         """Bases still possible at ``pos`` ignoring its own choice; EMPTY first when possible."""
         bases = {
-            self.value(pattern, pos)[0]
+            base
             for pattern in self.candidates(earth_shifting, nightlord, explicit, exclude=pos)
+            for base, _ in self.values(pattern, pos)
         }
         return sorted(bases, key=lambda base: (base != EMPTY, base))
 
@@ -217,7 +212,7 @@ class ManualFilterCatalog:
         subicons = {
             subicon
             for pattern in self.candidates(earth_shifting, nightlord, explicit, exclude=pos)
-            for value_base, subicon in [self.value(pattern, pos)]
+            for value_base, subicon in self.values(pattern, pos)
             if value_base == base
         }
         return sorted(subicons, key=_subicon_order)
@@ -241,7 +236,7 @@ class ManualFilterCatalog:
             choice = explicit.get(pos)
             if choice is not None and choice.subicon is not UNSET:
                 continue
-            values = {self.value(pattern, pos) for pattern in candidates}
+            values = {value for pattern in candidates for value in self.values(pattern, pos)}
             bases = {base for base, _ in values}
             if len(bases) != 1:
                 continue

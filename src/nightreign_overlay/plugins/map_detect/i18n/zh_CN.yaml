@@ -27,6 +27,8 @@ manual_filter:
   apply_now: 立刻应用
   no_match: 筛选为空，请重新设置
 overlay:
+  issue_report: 地图信息有问题？点这里
+  issue_recorded: 已记录当前识别信息，游戏结束后可前往“关于”页面填写问题反馈
   result: "识别结果: {index}/{total}"
   crystal: "水晶布局: "
   all: 所有
@@ -56,6 +58,12 @@ drawing:
   day2_circle: "Day2第一次缩圈位置：{position}"
   event: "特殊事件: {name}"
 settings:
+  game_version:
+    title: 切换游戏版本
+    content: 选择地图信息所使用的游戏版本，重启本工具后生效
+    vanilla: 原版
+    mmv_2_19: MMV-2.19（基米律法整合包）
+    restart: 已保存游戏版本，请重启本工具以应用变更。
   browser:
     all_terrains: 所有地形
     card_title: 查询指定地图

@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QListView,
     QMenu,
     QPushButton,
     QScrollArea,
@@ -43,6 +44,7 @@ from nightreign_overlay.plugins.map_detect.manual_catalog import (
     PoiChoice,
     Subicon,
 )
+from nightreign_overlay.plugins.map_detect.map_id_model import MapIdListModel
 from nightreign_overlay.plugins.map_detect.map_info import Position
 from nightreign_overlay.ui.overlay import OverlayConfig, OverlayManager, OverlayWindow
 
@@ -179,10 +181,13 @@ class ManualFilterOverlay(OverlayWindow):
         self.nightlord_combo.currentIndexChanged.connect(self._on_nightlord_changed)
 
         self.map_id_combo = _FilterCombo(self)
+        self.map_id_model = MapIdListModel(self.map_id_combo)
+        self.map_id_combo.setModel(self.map_id_model)
         self.map_id_combo.columns = 2
         self.map_id_combo.setPlaceholderText(tr("manual_filter.map_id"))
         self.map_id_combo.setAccessibleName(tr("manual_filter.map_id"))
         self.map_id_combo.setEnabled(False)
+        self.map_id_combo.activated.connect(self._map_id_activated)
         self._combos = (self.earth_shifting_combo, self.nightlord_combo, self.map_id_combo)
 
         combo_style = (
@@ -318,10 +323,14 @@ class ManualFilterOverlay(OverlayWindow):
     def set_candidate_ids(self, map_ids: Sequence[int]) -> None:
         if self._popup_anchor is self.map_id_combo:
             self.close_popup()
-        self.map_id_combo.clear()
-        for map_id in sorted(map_ids):
-            self.map_id_combo.addItem(str(map_id), map_id)
+        self.map_id_model.set_ids(map_ids)
+        self.map_id_combo.setCurrentIndex(-1)
         self.map_id_combo.setEnabled(self.map_id_combo.count() > 0)
+
+    def _map_id_activated(self, index: int) -> None:
+        map_id = self.map_id_combo.itemData(index)
+        if map_id is not None:
+            self.mapIdSelected.emit(int(map_id))
 
     def refresh_positions(self) -> None:
         if self.catalog is None or self.earth_shifting is None:
@@ -417,19 +426,48 @@ class ManualFilterOverlay(OverlayWindow):
     # Choices and popup --------------------------------------------------------------------------
 
     def _show_combo_choices(self, combo: _FilterCombo) -> None:
+        if combo is self.map_id_combo:
+            self._show_map_id_choices()
+            return
+
         def choose(index: int) -> None:
-            if combo is self.map_id_combo:
-                self.mapIdSelected.emit(combo.itemData(index))
-            else:
-                combo.setCurrentIndex(index)
+            combo.setCurrentIndex(index)
 
         self._show_popup(
             combo,
             [(combo.itemText(i), None, lambda idx=i: choose(idx)) for i in range(combo.count())],
             columns=combo.columns,
             selected=combo.currentIndex(),
-            scrollable=combo is self.map_id_combo,
         )
+
+    def _show_map_id_choices(self) -> None:
+        self.close_popup()
+        if not self.map_id_combo.count():
+            return
+        inline = self._keep_game_focus
+        contents = QFrame()
+        contents.setStyleSheet(
+            "QFrame { background: #263442; border: 1px solid #74899f; }"
+            "QListView { color: white; background: #263442; border: 0; }"
+            "QListView::item { padding: 4px 8px; }"
+            "QListView::item:selected { background: #486681; }"
+        )
+        layout = QVBoxLayout(contents)
+        layout.setContentsMargins(1, 1, 1, 1)
+        view = QListView(contents)
+        view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        view.setModel(self.map_id_model)
+        view.setMinimumWidth(max(120, self.map_id_combo.width()))
+        view.setFixedHeight(min(320, max(1, self.map_id_combo.count()) * 24 + 2))
+        view.setCurrentIndex(self.map_id_model.index(self.map_id_combo.currentIndex(), 0))
+        view.clicked.connect(
+            lambda index: self._popup_choice(
+                lambda: self.mapIdSelected.emit(int(index.data(Qt.ItemDataRole.UserRole)))
+            )
+        )
+        layout.addWidget(view)
+        self._popup_anchor = self.map_id_combo
+        self._show_scroll_panel(contents, self.map_id_combo, inline=inline)
 
     def _show_named_popup(self, point: NamedPoint) -> None:
         if self.catalog is None or self.earth_shifting is None:

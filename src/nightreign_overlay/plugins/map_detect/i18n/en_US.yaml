@@ -27,6 +27,8 @@ manual_filter:
   apply_now: Apply now
   no_match: No matches; adjust your filters
 overlay:
+  issue_report: Map information problem? Click here
+  issue_recorded: Recognition recorded. After the game, open the About page to submit feedback
   result: 'Result: {index}/{total}'
   crystal: 'Crystal layout: '
   all: All
@@ -56,6 +58,12 @@ drawing:
   day2_circle: 'Day 2 first circle: {position}'
   event: 'Special event: {name}'
 settings:
+  game_version:
+    title: Switch game version
+    content: Select the game version used for map data. Restart the tool to apply the change.
+    vanilla: Vanilla
+    mmv_2_19: MMV-2.19 (Kimi Order Pack)
+    restart: The game version was saved. Restart the tool to apply the change.
   browser:
     all_terrains: All terrains
     card_title: Query a specific map

@@ -133,6 +133,7 @@ settings:
     export_success: All settings exported.
     failed: Operation failed. Check the settings file format, contents, and file permissions. The original settings file has not been replaced.
   diagnostic_export:
+    map_issue_record: "Map recognition recorded: {time} - {version} - map ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: Report a problem
     content: Describe the problem, attach images and export a ZIP for your report

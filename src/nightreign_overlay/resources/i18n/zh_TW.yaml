@@ -135,6 +135,7 @@ settings:
     export_success: 已匯出所有設定。
     failed: 操作失敗，請檢查設定檔案格式、內容及檔案讀寫權限。原有設定檔案未被取代。
   diagnostic_export:
+    map_issue_record: "地圖辨識資訊已記錄：{time} - {version} - 地圖ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 問題回報
     content: 填寫問題描述、附上圖片，並匯出回報用 ZIP 壓縮檔

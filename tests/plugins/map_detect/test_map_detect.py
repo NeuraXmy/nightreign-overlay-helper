@@ -14,8 +14,11 @@ from PyQt6.QtTest import QSignalSpy, QTest
 from PyQt6.QtWidgets import QPushButton, QWidget
 
 from nightreign_overlay.core.app_config import AppConfig
+from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.game_window import GameWindowMonitor
+from nightreign_overlay.core.i18n import Translator
 from nightreign_overlay.core.input import InputDevice
+from nightreign_overlay.plugin.context import PluginContext
 from nightreign_overlay.plugins.capture.api import FrameCaptured
 from nightreign_overlay.plugins.day_timer.api import DayStarted
 from nightreign_overlay.plugins.input.api import HotkeyApi, HotkeyBinding
@@ -26,6 +29,7 @@ from nightreign_overlay.plugins.map_detect.detector import MapDetectResult
 from nightreign_overlay.plugins.map_detect.manual_catalog import PoiChoice
 from nightreign_overlay.plugins.map_detect.overlay import MapOverlayState
 from nightreign_overlay.plugins.map_detect.plugin import MapDetectPlugin, MatchFlag, _Job
+from nightreign_overlay.plugins.map_detect.resources import MMV_2_19, VANILLA
 from nightreign_overlay.ui.components import (
     ConfigChoiceCard,
     ConfigDoubleSpinCard,
@@ -55,6 +59,26 @@ def maps(store, tmp_path, monkeypatch):
     plugin.on_deactivate()
     plugin.ctx.release()
     fakes.input.ctx.release()
+
+
+def test_game_version_is_applied_only_on_next_load(maps, store, tmp_path, monkeypatch):
+    plugin, fakes, _, _ = maps
+    notices = []
+    monkeypatch.setattr(module.InfoBar, "warning", lambda *args, **kwargs: notices.append(args))
+    parent = QWidget()
+    panel = plugin.create_settings_widget(parent)
+    card = next(card for card in panel.findChildren(ConfigChoiceCard) if card.item.key == "game_version")
+    assert card.comboBox.currentData() == VANILLA
+    card.comboBox.setCurrentIndex(card.comboBox.findData(MMV_2_19))
+    assert plugin.config.game_version.value == MMV_2_19
+    assert plugin._game_version == VANILLA
+    assert len(notices) == 1
+    store.flush()
+    saved = ConfigStore(tmp_path / "settings.yaml")
+    context = PluginContext("map_detect", _ROOT, saved, Translator("zh_CN"), fakes.services, fakes.events)
+    reloaded = MapDetectPlugin(context)
+    reloaded.on_load()
+    assert reloaded._game_version == MMV_2_19
 
 
 def _job(plugin, stage="check", *, captured_at=1000.0, image=None):
@@ -123,7 +147,9 @@ def test_lifecycle_settings_and_resources(maps):
     parent = QWidget()
     panel = plugin.create_settings_widget(parent)
     assert panel is not None
-    algorithm = panel.findChildren(ConfigChoiceCard)[0]
+    algorithm = next(
+        card for card in panel.findChildren(ConfigChoiceCard) if card.item.key == "earth_shifting_algorithm"
+    )
     assert algorithm.item.key == "earth_shifting_algorithm"
     assert algorithm.comboBox.currentData() == "ncc"
     algorithm.comboBox.setCurrentIndex(1)
@@ -591,12 +617,13 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
     panel = manual._popup
     assert panel.isWindow() != keep_game_focus
-    grid = panel.widget().layout()
-    assert grid.columnCount() == 2 and grid.rowCount() > 1
+    choices = panel.widget().layout().itemAt(0).widget()
+    assert choices.model() is manual.map_id_model
+    assert choices.model().rowCount() == len(initial)
     assert panel.verticalScrollBar().maximum() > 0
-    last_button = grid.itemAt(grid.count() - 1).widget()
-    panel.ensureWidgetVisible(last_button)
-    assert panel.viewport().rect().contains(last_button.mapTo(panel.viewport(), last_button.rect().center()))
+    last_index = choices.model().index(choices.model().rowCount() - 1, 0)
+    choices.scrollTo(last_index)
+    assert choices.visualRect(last_index).isValid()
     if keep_game_focus:
         assert panel.parentWidget() is manual
         assert manual.windowFlags() & Qt.WindowType.WindowDoesNotAcceptFocus
@@ -623,10 +650,15 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     assert plugin._manual_filtering
 
     QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
-    grid = manual._popup.widget().layout()
-    assert [grid.itemAt(i).widget().text() for i in range(grid.count())] == list(map(str, expected_ids))
-    choice_button = grid.itemAtPosition(0, 1).widget()
-    QTest.mouseClick(choice_button, Qt.MouseButton.LeftButton)
+    choices = manual._popup.widget().layout().itemAt(0).widget()
+    displayed_ids = [
+        choices.model().data(choices.model().index(i, 0)) for i in range(choices.model().rowCount())
+    ]
+    assert displayed_ids == list(map(str, expected_ids))
+    choice_index = choices.model().index(1, 0)
+    QTest.mouseClick(
+        choices.viewport(), Qt.MouseButton.LeftButton, pos=choices.visualRect(choice_index).center()
+    )
     assert not plugin._manual_filtering and manual._popup is None
     assert submitted[-1].stage == "draw" and submitted[-1].pattern_ids == (expected_ids[1],)
 
@@ -636,9 +668,12 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     QTest.mouseClick(combo, Qt.MouseButton.LeftButton)
     plugin._capture_manual_entry(revision)
     assert manual.map_id_choices_open and not plugin._manual_capture_in_progress
-    first_button = manual._popup.widget().layout().itemAtPosition(0, 0).widget()
-    assert first_button.text() == "0"
-    QTest.mouseClick(first_button, Qt.MouseButton.LeftButton)
+    choices = manual._popup.widget().layout().itemAt(0).widget()
+    first_index = choices.model().index(0, 0)
+    assert first_index.data(Qt.ItemDataRole.DisplayRole) == "0"
+    QTest.mouseClick(
+        choices.viewport(), Qt.MouseButton.LeftButton, pos=choices.visualRect(first_index).center()
+    )
     assert not plugin._manual_filtering
     assert submitted[-1].stage == "draw" and submitted[-1].pattern_ids == (0,)
 

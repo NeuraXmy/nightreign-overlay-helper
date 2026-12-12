@@ -27,6 +27,8 @@ manual_filter:
   apply_now: 今すぐ適用
   no_match: 候補なし。条件を設定し直してください
 overlay:
+  issue_report: 地図情報に問題がありますか？ここをクリック
+  issue_recorded: 現在の認識情報を記録しました。ゲーム終了後に「このアプリについて」ページから問題を報告してください
   result: 認識結果：{index}/{total}
   crystal: 結晶配置：
   all: すべて
@@ -56,6 +58,12 @@ drawing:
   day2_circle: Day2 最初の収縮位置：{position}
   event: 特殊イベント：{name}
 settings:
+  game_version:
+    title: ゲームバージョンを切り替え
+    content: マップデータに使用するゲームバージョンを選択します。変更を適用するにはツールを再起動してください。
+    vanilla: 原版
+    mmv_2_19: MMV-2.19（キミ律法統合パック）
+    restart: ゲームバージョンを保存しました。変更を適用するにはツールを再起動してください。
   browser:
     all_terrains: すべての地変
     card_title: 指定マップを検索

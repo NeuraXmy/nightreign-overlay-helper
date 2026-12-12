@@ -23,17 +23,25 @@ from nightreign_overlay.plugins.map_detect.image_utils import (
     match_template,
     paste_cv2,
 )
-from nightreign_overlay.plugins.map_detect.localization import I18N_DIR, load_names, rendering_translator
+from nightreign_overlay.plugins.map_detect.localization import load_names, rendering_translator
 from nightreign_overlay.plugins.map_detect.map_info import (
     STD_MAP_SIZE,
     Construct,
+    ConstructCategories,
     MapInfo,
     MapPattern,
     Position,
     load_map_info,
 )
 from nightreign_overlay.plugins.map_detect.poi_cnn import BASE_CLASSES, PoiCnn
-from nightreign_overlay.plugins.map_detect.resources import get_data_path
+from nightreign_overlay.plugins.map_detect.resources import (
+    MMV_2_19,
+    VANILLA,
+    get_data_path,
+    terrain_ids,
+    terrain_image,
+    version_data_dir,
+)
 
 log = get_logger(__name__)
 
@@ -76,8 +84,6 @@ MATCH_EARTH_SHIFTING_REGION = (
 )
 MATCH_EARTH_SHIFTING_OFFSET_AND_STRIDE = (5, 1)
 MATCH_EARTH_SHIFTING_SCALES = (0.95, 1.05, 7)
-_TERRAIN_MAP_IDS = range(6)
-
 MAG_BG_FOR_POI_MATCH_INDEX_MAP = {
     # 除了大空洞，其他使用普通地图背景进行POI匹配（因为特殊地形内不会匹配，所以没有问题）
     0: 0,
@@ -250,8 +256,10 @@ class PoiCategoryInfo:
         return self.resized_images[size]
 
 
-def get_poi_image(construct_type: int, with_subicon: bool = False) -> Image.Image:
-    poi_key = construct_type // 100 if construct_type // 100 in POI_ICONS else construct_type // 1000
+def get_poi_image(
+    construct_type: int, with_subicon: bool = False, *, info: MapInfo | None = None
+) -> Image.Image:
+    poi_key = poi_key_for(info, construct_type) if info else get_poi_key(construct_type)
     offset_x, offset_y = POI_ICON_OFFSET.get(poi_key, (0, 0))
     x, y = STD_POI_SIZE[0] // 2, STD_POI_SIZE[1] // 2
     img = Image.new("RGBA", STD_POI_SIZE, (0, 0, 0, 0))
@@ -264,9 +272,8 @@ def get_poi_image(construct_type: int, with_subicon: bool = False) -> Image.Imag
         icon = icon.resize(icon_size, resample=PIL_RESAMPLE_METHOD)
         icon_pos = (x - icon_size[0] // 2 + offset_x, y - icon_size[1] // 2 + offset_y)
         img.alpha_composite(icon, icon_pos)
-        if with_subicon and construct_type in CTYPE_SUBICON_MAP:
-            subicon = CTYPE_SUBICON_MAP[construct_type]
-            subicon = SUBICON_IMAGES.get(subicon)
+        if with_subicon and (badge := poi_subicon_for(info, construct_type)) is not None:
+            subicon = SUBICON_IMAGES[badge]
             subicon_size = (
                 int(STD_MAP_SIZE[0] * 0.0195),
                 int(STD_MAP_SIZE[1] * 0.0195),
@@ -280,16 +287,36 @@ def get_poi_image(construct_type: int, with_subicon: bool = False) -> Image.Imag
     return img
 
 
-def load_default_map_info(language: str = "zh_CN") -> MapInfo:
+def load_default_map_info(language: str = "zh_CN", game_version: str = VANILLA) -> MapInfo:
     """Bundled map CSVs with display names in ``language``."""
-    info = load_map_info(
-        get_data_path("csv/map_patterns.csv"),
-        get_data_path("csv/constructs.csv"),
-        str(I18N_DIR / "zh_CN-names.csv"),
-        get_data_path("csv/positions.csv"),
+    directory = version_data_dir(game_version)
+    categories = (
+        ConstructCategories.load(get_data_path(f"{directory}/construct_categories.csv"))
+        if game_version == MMV_2_19
+        else None
     )
-    info.name_dict = load_names(language)
+    info = load_map_info(
+        get_data_path(f"{directory}/map_patterns.csv"),
+        get_data_path(f"{directory}/constructs.csv"),
+        get_data_path(f"i18n/{game_version}/zh_CN-names.csv"),
+        get_data_path(f"{directory}/positions.csv"),
+        categories=categories,
+    )
+    info.name_dict = load_names(language, game_version=game_version)
     return info
+
+
+def poi_key_for(info: MapInfo, ctype: int) -> int | None:
+    return info.categories.pois.get(ctype) if info.categories else get_poi_key(ctype)
+
+
+def poi_subicon_for(info: MapInfo | None, ctype: int) -> Attribute | Condition | None:
+    if info and info.categories:
+        if ctype == 30000:
+            return Condition.BLEED
+        if ctype in (40101, 40102, 40103):
+            return Attribute.HOLY
+    return CTYPE_SUBICON_MAP.get(ctype)
 
 
 def build_poi_categories(info: MapInfo) -> tuple[dict[int, Image.Image], dict[int, PoiCategoryInfo]]:
@@ -302,18 +329,18 @@ def build_poi_categories(info: MapInfo) -> tuple[dict[int, Image.Image], dict[in
     all_poi_images: dict[int, Image.Image] = {}  # 所有POI类型对应图标
     poi_cate_info: dict[int, PoiCategoryInfo] = {}  # POI大类别对应图标信息
     for ctype in all_poi_construct_types:
-        if poi_key := get_poi_key(ctype):
+        if poi_key := poi_key_for(info, ctype):
             if poi_key not in poi_cate_info:
                 poi_cate_info[poi_key] = PoiCategoryInfo(
-                    base_image=get_poi_image(ctype, with_subicon=False),
+                    base_image=get_poi_image(ctype, info=info),
                     subtypes={},
                 )
             cate = poi_cate_info[poi_key]
-            subicon = CTYPE_SUBICON_MAP.get(ctype)
+            subicon = poi_subicon_for(info, ctype)
             if subicon not in cate.subtypes:
                 cate.subtypes[subicon] = SubPoiInfo(
                     ctypes=set(),
-                    image=get_poi_image(ctype, with_subicon=True),
+                    image=get_poi_image(ctype, with_subicon=True, info=info),
                 )
             cate.subtypes[subicon].ctypes.add(ctype)
             all_poi_images[ctype] = cate.subtypes[subicon].image
@@ -365,6 +392,7 @@ class MapDetectResult:
     nightlord: int | None = None
     nightlord_score: float | None = None
     patterns: list[MapPattern] | None = None
+    pattern_errors: list[int] | None = None
     overlay_images: list[Image.Image] | None = None
     poi_types: dict[Position, int] | None = None
     poi_scores: dict[Position, float] | None = None
@@ -418,7 +446,13 @@ def _load_nightlord_templates() -> tuple[tuple[int | None, np.ndarray], ...]:
 
 
 class MapDetector:
-    def __init__(self, config: MapDetectionSettings | None = None, *, language: str | None = None) -> None:
+    def __init__(
+        self,
+        config: MapDetectionSettings | None = None,
+        *,
+        language: str | None = None,
+        game_version: str = VANILLA,
+    ) -> None:
         self._missing_treasure_icons: set[int] = set()
         self._reported_draw_failure = False
         self._reported_alignment_failure = False
@@ -427,7 +461,8 @@ class MapDetector:
         self.language = localized.language
         self._tr = lambda key, **kwargs: localized.tr("map_detect", key, **kwargs)
         # 地图信息
-        self.info = load_default_map_info(localized.language)
+        self.info = load_default_map_info(localized.language, game_version)
+        self._terrain_ids = terrain_ids(game_version)
 
         self._draws_since_gc = 0
         self._poi_cnn: PoiCnn | None = None
@@ -511,10 +546,10 @@ class MapDetector:
         if self._terrain_ncc_templates is None:
             # Full-map checks never need terrain assets. Keep only the compact vectors after first use.
             self._terrain_ncc_templates = tuple(
-                _terrain_ncc_vector(open_cv2_image(f"maps/{map_id}.jpg")) for map_id in _TERRAIN_MAP_IDS
+                _terrain_ncc_vector(open_cv2_image(terrain_image(map_id))) for map_id in self._terrain_ids
             )
         best_map_id, best_correlation = None, -float("inf")
-        for map_id, template in zip(_TERRAIN_MAP_IDS, self._terrain_ncc_templates, strict=True):
+        for map_id, template in zip(self._terrain_ids, self._terrain_ncc_templates, strict=True):
             denominator = np.sqrt(center_energy * np.dot(template, template))
             correlation = 0.0 if denominator < 1e-7 else float(np.dot(center, template) / denominator)
             correlation = float(np.clip(correlation, -1.0, 1.0))
@@ -539,8 +574,8 @@ class MapDetector:
         min_scale, max_scale, scale_num = MATCH_EARTH_SHIFTING_SCALES
         # The optional legacy matcher still needs the source pixels at multiple scales.
         # Decode one reference at a time rather than keeping all six full-size images resident.
-        for map_id in _TERRAIN_MAP_IDS:
-            map_img = open_cv2_image(f"maps/{map_id}.jpg")
+        for map_id in self._terrain_ids:
+            map_img = open_cv2_image(terrain_image(map_id))
             score = float("inf")
             for scale in np.linspace(min_scale, max_scale, scale_num, endpoint=True):
                 size = (int(MATCH_EARTH_SHIFTING_SIZE[0] * scale), int(MATCH_EARTH_SHIFTING_SIZE[1] * scale))
@@ -585,7 +620,7 @@ class MapDetector:
         return best_nightlord, best_score
 
     def _get_poi_image(self, construct_type: int, with_subicon: bool = False) -> Image.Image:
-        return get_poi_image(construct_type, with_subicon)
+        return get_poi_image(construct_type, with_subicon, info=self.info)
 
     def _match_pois(
         self,
@@ -618,7 +653,7 @@ class MapDetector:
         """Constrain base first, then constrain corners to that base at this position."""
         by_key: dict[int, list[int]] = {}
         for ctype in sorted(possible):
-            key = get_poi_key(ctype) or 0
+            key = poi_key_for(self.info, ctype) or 0
             if key in BASE_CLASSES:
                 by_key.setdefault(key, []).append(ctype)
         if not by_key:
@@ -627,7 +662,7 @@ class MapDetector:
         candidates = by_key[key]
 
         def corner_index(ctype: int) -> int:
-            subicon = CTYPE_SUBICON_MAP.get(ctype)
+            subicon = poi_subicon_for(self.info, ctype)
             if isinstance(subicon, Condition):
                 return subicon.value + 1
             if isinstance(subicon, Attribute):
@@ -679,7 +714,11 @@ class MapDetector:
             possible_ctypes.update(self.info.possible_poi_types.get((earth_shifting, nl, pos), set()))
 
         for poi_key, info in self.poi_cate_info.items():
-            if not any(match_prefix(ctype, poi_key) for ctype in possible_ctypes):
+            if self.info.categories:
+                matches = any((poi_key_for(self.info, ctype) or 0) == poi_key for ctype in possible_ctypes)
+            else:
+                matches = any(match_prefix(ctype, poi_key) for ctype in possible_ctypes)
+            if not matches:
                 continue  # 仅匹配该位置可能出现的POI类型
 
             target_imgs = []
@@ -716,6 +755,8 @@ class MapDetector:
         best_subicon_score = float("inf")
 
         for subicon, _info in self.poi_cate_info[best_poi_key].subtypes.items():
+            if self.info.categories and possible_ctypes.isdisjoint(_info.ctypes):
+                continue
             if not subicon:
                 continue
             subicon_img = SUBICON_IMAGES[subicon]
@@ -736,10 +777,22 @@ class MapDetector:
 
         if (
             None in self.poi_cate_info[best_poi_key].subtypes
+            and (
+                not self.info.categories
+                or not possible_ctypes.isdisjoint(self.poi_cate_info[best_poi_key].subtypes[None].ctypes)
+            )
             and best_subicon_score > self.config.subicon_template_match_threshold
         ):
             best_subicon = None
 
+        if self.info.categories:
+            subtypes = self.poi_cate_info[best_poi_key].subtypes
+            if best_subicon not in subtypes or possible_ctypes.isdisjoint(subtypes[best_subicon].ctypes):
+                candidates = {
+                    t for subtype in subtypes.values() for t in subtype.ctypes if t in possible_ctypes
+                }
+                return min(candidates, default=0), best_poi_key_score
+            return min(possible_ctypes & subtypes[best_subicon].ctypes), best_poi_key_score
         best_ctype = sorted(list(self.poi_cate_info[best_poi_key].subtypes.get(best_subicon).ctypes))[0]
         return best_ctype, best_poi_key_score * best_subicon_score
 
@@ -747,7 +800,12 @@ class MapDetector:
         """Standard-size map aligned to its POI-matching background, and that background."""
         if img.shape[:2] != (STD_MAP_SIZE[1], STD_MAP_SIZE[0]):
             img = cv2.resize(img, STD_MAP_SIZE, interpolation=CV2_RESIZE_METHOD)
-        map_bg = open_cv2_image(f"maps_poi_match/{MAG_BG_FOR_POI_MATCH_INDEX_MAP[earth_shifting]}.jpg")
+        background = (
+            terrain_image(6)
+            if earth_shifting == 6
+            else f"maps_poi_match/{MAG_BG_FOR_POI_MATCH_INDEX_MAP[earth_shifting]}.jpg"
+        )
+        map_bg = open_cv2_image(background)
         map_bg = cv2.resize(map_bg, STD_MAP_SIZE, interpolation=CV2_RESIZE_METHOD)
         try:
             align_t = time.time()
@@ -827,14 +885,34 @@ class MapDetector:
                 continue
             score, error = 0, 0
             for pos, ctype in poi_result.items():
+                subicon = poi_subicon_for(self.info, ctype)
                 expect_ctype = pattern.pos_constructions.get(pos, empty_construction).type
+                if self.info.categories:
+                    expected = [
+                        c.type
+                        for c in pattern.constructions_at(pos)
+                        if c.type in self.all_poi_images and not (earth_shifting == 4 and c.is_underground)
+                    ]
+                    actual_key = poi_key_for(self.info, ctype)
+                    expect_ctype = max(
+                        expected,
+                        default=0,
+                        key=lambda t: (
+                            poi_key_for(self.info, t) == actual_key,
+                            poi_subicon_for(self.info, t) == subicon,
+                        ),
+                    )
                 if expect_ctype not in self.all_poi_images:
                     expect_ctype = 0
 
-                subicon = CTYPE_SUBICON_MAP.get(ctype)
-                expect_subicon = CTYPE_SUBICON_MAP.get(expect_ctype)
+                expect_subicon = poi_subicon_for(self.info, expect_ctype)
 
-                if not has_same_base_icon(ctype, expect_ctype):  # 建筑类型不符合
+                same_base = (
+                    poi_key_for(self.info, ctype) == poi_key_for(self.info, expect_ctype)
+                    if self.info.categories
+                    else has_same_base_icon(ctype, expect_ctype)
+                )
+                if not same_base:  # 建筑类型不符合
                     if subicon == expect_subicon:
                         score += 1  # 子图标符合
                         error += 3
@@ -1031,7 +1109,7 @@ class MapDetector:
         in_circle_color = (200, 255, 200, 255)
         out_circle_color = (255, 200, 200, 255)
 
-        for pos, construct in pattern.pos_constructions.items():
+        for pos, construct in pattern.constructions():
             pos = scale_size(pos)
             x, y = pos
             ctype = construct.type
@@ -1046,26 +1124,30 @@ class MapDetector:
                 return name
 
             # boss
-            if (
-                match(45, 46)
-                and not match(460)
-                and (ctype == 45510 or ctype // 1000 != 45)
-                and ctype not in (46780,)
-            ):
-                name = get_name(ctype)
-                if pos == main_castle_upperfloor_pos:
+            if self.info.is_boss_type(ctype):
+                name = get_name(ctype) or (self._tr("drawing.unknown_boss") if self.info.categories else "")
+                if (
+                    construct.pos_index in (756, 2756)
+                    if self.info.categories
+                    else pos == main_castle_upperfloor_pos
+                ):
                     y -= scale_size(10)
                     x += scale_size(13)
                     name = self._tr("drawing.rooftop", name=name)
-                elif pos == main_castle_basement_pos:
+                elif (
+                    construct.pos_index in (757, 2757)
+                    if self.info.categories
+                    else pos == main_castle_basement_pos
+                ):
                     y += scale_size(10)
                     x -= scale_size(13)
                     name = self._tr("drawing.basement", name=name)
                 else:
                     y += scale_size(15)
-                    if ctype in boss1_ctypes:
+                    boss_icon = self.info.categories.boss_icons.get(ctype) if self.info.categories else None
+                    if boss_icon == "boss1" or ctype in boss1_ctypes:
                         icons.append(((x, y - scale_size(20)), boss1_icon))
-                    elif ctype in boss2_ctypes:
+                    elif boss_icon == "boss2" or ctype in boss2_ctypes:
                         icons.append(((x, y - scale_size(20)), boss2_icon))
                 color = (255, 255, 255, 255) if not construct.is_underground else (200, 200, 255, 255)
                 if name:
@@ -1081,7 +1163,7 @@ class MapDetector:
                     )
 
             # 主城类型
-            if match(494) and ctype != 49400:
+            if self.info.is_castle_type(ctype):
                 y -= scale_size(30)
                 x -= scale_size(15)
                 texts.append(
@@ -1095,7 +1177,11 @@ class MapDetector:
                     )
                 )
             # 主城类型（大空洞）
-            if match(5358, 5359, 5367, 5368):
+            if (
+                ctype in (53580, 53590, 53670, 53680)
+                if self.info.categories
+                else match(5358, 5359, 5367, 5368)
+            ):
                 y += scale_size(25)
                 x += scale_size(5)
                 color = in_circle_color if match(536) ^ day2_lefttop else out_circle_color
@@ -1103,7 +1189,7 @@ class MapDetector:
                     ((x, y), get_name(ctype), font_size_large, color, outline_w_large, outline_color)
                 )
                 # 下水道类型
-                for _p2, c2 in pattern.pos_constructions.items():
+                for _p2, c2 in pattern.constructions():
                     if (match(536) and c2.type in (53700, 53710, 53720)) or (
                         match(535) and c2.type in (53600, 53610)
                     ):
@@ -1119,7 +1205,13 @@ class MapDetector:
                             )
                         )
             # 法师塔
-            if match(400, 5110):
+            if (
+                poi_key_for(self.info, ctype) in (40, 511) and ctype != 51150
+                if self.info.categories
+                else match(400, 5110)
+            ):
+                if self.info.categories and 40101 <= ctype <= 40908:
+                    y += scale_size(15)
                 texts.append(
                     (
                         (x, y),
@@ -1134,15 +1226,19 @@ class MapDetector:
             if match(4500, 4501, 51150):
                 icons.append(((x, y), carriage_icon))
             # POI
-            if match(
-                30,
-                32,
-                34,
-                38,
-                500,
-                501,
-                524,
-                525,
+            if (
+                poi_key_for(self.info, ctype) in (30, 32, 34, 38, 500, 501, 524, 525)
+                if self.info.categories
+                else match(
+                    30,
+                    32,
+                    34,
+                    38,
+                    500,
+                    501,
+                    524,
+                    525,
+                )
             ):
                 color = (200, 220, 150, 255) if not construct.is_underground else (250, 200, 250, 255)
                 y += scale_size(15)
@@ -1157,7 +1253,11 @@ class MapDetector:
                     )
                 )
             # 特殊事件（癫火塔除外）
-            if 200 <= ctype // 100 <= 215 and (pattern.id, ctype) not in _HIDDEN_EVENT_POINTS:
+            if (
+                200 <= ctype // 100 <= 215
+                and (self.info.categories or (pattern.id, ctype) not in _HIDDEN_EVENT_POINTS)
+                and (not self.info.categories or construct.is_display)
+            ):
                 icons.append(((x, y), event_icon))
                 y += scale_size(15)
                 texts.append(
@@ -1171,7 +1271,7 @@ class MapDetector:
                     )
                 )
             # 血瓶
-            if match(510, 41):
+            if poi_key_for(self.info, ctype) in (510, 41) if self.info.categories else match(510, 41):
                 y += scale_size(15)
                 texts.append(
                     (
@@ -1331,6 +1431,7 @@ class MapDetector:
             patterns_by_id = {p.id: p for p in self.info.patterns}
             draw_size = self._overlay_draw_size(param)
             ret.patterns = []
+            ret.pattern_errors = []
             ret.overlay_images = []
             for pattern_id in param.draw_pattern_ids:
                 pattern = patterns_by_id.get(pattern_id)
@@ -1340,6 +1441,7 @@ class MapDetector:
                 result = MapPatternMatchResult(pattern=pattern, nightlord=param.nightlord, score=0, error=0)
                 ret.overlay_images.append(self._draw_overlay_image(result, draw_size, len(ret.patterns)))
                 ret.patterns.append(pattern)
+                ret.pattern_errors.append(result.error)
 
         if param.img is None:
             return ret
@@ -1373,6 +1475,7 @@ class MapDetector:
             draw_size = self._overlay_draw_size(param)
 
             ret.patterns = []
+            ret.pattern_errors = []
             ret.overlay_images = []
             for i, result in enumerate(results):
                 try:
@@ -1380,6 +1483,7 @@ class MapDetector:
                     overlay_img = self._draw_overlay_image(result, draw_size, i)
                     ret.overlay_images.append(overlay_img)
                     ret.patterns.append(result.pattern)
+                    ret.pattern_errors.append(result.error)
                     # Count across matches: a default batch only has three candidates.
                     self._draws_since_gc += 1
                     if self._draws_since_gc == _GC_DRAW_INTERVAL:

@@ -131,6 +131,7 @@ settings:
     export_success: すべての設定をエクスポートしました。
     failed: 操作に失敗しました。設定ファイルの形式、内容、読み書き権限を確認してください。元の設定ファイルは変更されていません。
   diagnostic_export:
+    map_issue_record: "地図認識情報を記録済み：{time} - {version} - 地図ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 問題を報告
     content: 問題の説明と画像を添え、報告用ZIPを書き出します

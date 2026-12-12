@@ -14,6 +14,10 @@
 
 识别游戏内完整地图，显示地图信息、候选匹配结果、水晶布局。
 
+在「地图信息」设置中，通过「切换游戏版本」选择「原版」或「MMV-2.19」，然后重启本工具。自动识别、手动筛选与地图查询在启动时使用同一个版本。同号地图在两个版本中可能对应不同布局。
+
+MMV-2.19 包含贝瑞特地表、地图内 Boss 和两夜新增 Boss，新增名称目前提供简体中文。祷告塔和新增魔法师塔复用原版魔法师塔识别类别。大空洞和贝瑞特中无对应贴图的宝藏组合暂时省略。
+
 ## 依赖
 
 `requires=("capture", "input", "region")`, `optional=("day_timer",)`
@@ -102,14 +106,14 @@ Boss 点位与地图绘制中的普通 Boss 名称使用相同类型条件：`45
 
 ## 地图数据与位置标注
 
-地图数据位于 `src/nightreign_overlay/plugins/map_detect/data/csv/`，由 `map_info.load_map_info()` 加载：
+地图数据按版本位于 `src/nightreign_overlay/plugins/map_detect/data/csv/<版本>/`，由 `map_info.load_map_info()` 加载：
 
 | 数据 | 含义 |
 | --- | --- |
 | `map_patterns.csv` | 地图 ID、夜王、特殊地形、缩圈和事件 |
 | `constructs.csv` | 地图与建筑／BOSS 的对应关系；`MAP` 是地图 ID，`type` 是类型，`row[4]` 是位置 ID |
 | `positions.csv` | 位置 ID 对应的原始坐标，加载时转换到标准地图坐标 |
-| `i18n/<lang>-names.csv` | 类型 ID 对应的显示名称；格式见[名称表说明](../../../src/nightreign_overlay/plugins/map_detect/i18n/README.md) |
+| `data/i18n/<版本>/<lang>-names.csv` | 类型 ID 对应的显示名称；格式见[名称表说明](../../../src/nightreign_overlay/plugins/map_detect/i18n/README.md) |
 
 查询 BOSS 点位时，先在名称表确定类型，再按地图 ID 和类型查 `constructs.csv`，最后用位置 ID 查坐标。不要把该表第一列的记录 ID 当成位置 ID。
 

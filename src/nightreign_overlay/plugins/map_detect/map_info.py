@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass
+from collections.abc import Iterator
+from dataclasses import dataclass, field
 
 Position = tuple[int, int]
 
@@ -29,6 +30,25 @@ POI_CONSTRUCTS = [
 ]
 # 大空洞地下区域坐标
 TGH_UNDERGROUND_COORDS = [1160, 1159, 1107, 1110, 1153, 1175, 1174, 1103, 1164]
+
+
+@dataclass(frozen=True)
+class ConstructCategories:
+    pois: dict[int, int]
+    bosses: set[int]
+    castles: set[int]
+    boss_icons: dict[int, str]
+
+    @classmethod
+    def load(cls, path: str) -> ConstructCategories:
+        with open(path, encoding="utf-8", newline="") as stream:
+            rows = {int(row["type"]): row for row in csv.DictReader(stream)}
+        return cls(
+            pois={ctype: int(row["poi"]) for ctype, row in rows.items() if row["poi"]},
+            bosses={ctype for ctype, row in rows.items() if row["boss"] == "1"},
+            castles={ctype for ctype, row in rows.items() if row["castle"] == "1"},
+            boss_icons={ctype: row["icon"] for ctype, row in rows.items() if row["icon"]},
+        )
 
 
 @dataclass
@@ -59,6 +79,18 @@ class MapPattern:
     evpat_value: int
     evpat_flag: int
     pos_constructions: dict[Position, Construct]
+    overlapping_constructions: dict[Position, list[Construct]] = field(default_factory=dict)
+
+    def constructions(self) -> Iterator[tuple[Position, Construct]]:
+        for pos, construct in self.pos_constructions.items():
+            for other in self.overlapping_constructions.get(pos, ()):
+                yield pos, other
+            yield pos, construct
+
+    def constructions_at(self, pos: Position) -> Iterator[Construct]:
+        if construct := self.pos_constructions.get(pos):
+            yield construct
+        yield from reversed(self.overlapping_constructions.get(pos, ()))
 
 
 @dataclass
@@ -74,9 +106,30 @@ class MapInfo:
     all_poi_pos: dict[tuple[int, int], set[Position]]
     all_poi_construct_type: dict[tuple[int, int], set[int]]
     possible_poi_types: dict[tuple[int, int, Position], set[int]]
+    categories: ConstructCategories | None = None
+
+    def is_boss_type(self, ctype: int) -> bool:
+        return ctype in self.categories.bosses if self.categories else is_boss_type(ctype)
+
+    def is_castle_type(self, ctype: int) -> bool:
+        return ctype in self.categories.castles if self.categories else is_castle_type(ctype)
 
     def get_name(self, map_id: int) -> str | None:
         return self.name_dict.get(map_id)
+
+
+def is_boss_type(ctype: int) -> bool:
+    text = str(ctype)
+    return (
+        text.startswith(("45", "46"))
+        and not text.startswith("460")
+        and (ctype == 45510 or ctype // 1000 != 45)
+        and ctype != 46780
+    )
+
+
+def is_castle_type(ctype: int) -> bool:
+    return str(ctype).startswith("494") and ctype != 49400
 
 
 def original_to_std_coord(p: tuple[float, float]) -> Position:
@@ -104,6 +157,8 @@ def load_map_info(
     constructs_csv_path: str,
     names_csv_path: str,
     positions_csv_path: str,
+    *,
+    categories: ConstructCategories | None = None,
 ) -> MapInfo:
     with open(names_csv_path, encoding="utf-8") as f:
         f.readline()
@@ -121,6 +176,8 @@ def load_map_info(
 
     all_poi_construct_ctypes: set[int] = set()
     not_poi_construct_ctypes: set[int] = set()
+    if categories:
+        all_poi_construct_ctypes.update(categories.pois)
 
     with open(constructs_csv_path, encoding="utf-8") as f:
         f.readline()
@@ -137,7 +194,11 @@ def load_map_info(
             )
             map_construct_dict.setdefault(map_id, []).append(construct)
             # 顺便统计POI实际出现的建筑类型
-            if ctype not in all_poi_construct_ctypes and ctype not in not_poi_construct_ctypes:
+            if (
+                categories is None
+                and ctype not in all_poi_construct_ctypes
+                and ctype not in not_poi_construct_ctypes
+            ):
                 if any(str(ctype).startswith(str(prefix)) for prefix in POI_CONSTRUCTS):
                     all_poi_construct_ctypes.add(ctype)
                 else:
@@ -172,7 +233,11 @@ def load_map_info(
             )
             for c in map_construct_dict.get(int(row[0]), []):
                 c.pos = pattern_pos_dict[c.pos_index]
-                patterns[-1].pos_constructions[c.pos] = c
+                pattern = patterns[-1]
+                previous = pattern.pos_constructions.get(c.pos)
+                if categories and previous is not None:
+                    pattern.overlapping_constructions.setdefault(c.pos, []).append(previous)
+                pattern.pos_constructions[c.pos] = c
 
     # 收集所有可能的POI建筑位置和类型
     all_earth_shiftings: set[int] = set()
@@ -182,11 +247,13 @@ def load_map_info(
     possible_poi_types: dict[
         tuple[int, int, Position], set[int]
     ] = {}  # [earth_shifting, nightlord, pos] -> set[type]
+    pools: dict[tuple[int, int], list[MapPattern]] = {}
     for pattern in patterns:
         es, nightlord = pattern.earth_shifting, pattern.nightlord
+        pools.setdefault((es, nightlord), []).append(pattern)
         all_earth_shiftings.add(es)
         all_nightlords.add(nightlord)
-        for construct in pattern.pos_constructions.values():
+        for _, construct in pattern.constructions():
             if construct.type in all_poi_construct_ctypes:
                 if pattern.earth_shifting == 4 and construct.is_underground:
                     continue  # 大空洞地下建筑不纳入POI
@@ -197,11 +264,14 @@ def load_map_info(
     # 对某个poi位置，判断该位置是否在一个地图中没有建筑，加入0表示无建筑
     for es, nightlord, pos in possible_poi_types:
         all_poi_construct_type[(es, nightlord)].add(0)
-        for pattern in patterns:
-            if pattern.earth_shifting == es and pattern.nightlord == nightlord:
-                con = pattern.pos_constructions.get(pos, Construct(type=0))
-                if con.type not in all_poi_construct_ctypes:
-                    possible_poi_types[(es, nightlord, pos)].add(0)
+        if any(
+            not any(
+                c.type in all_poi_construct_ctypes and not (categories and es == 4 and c.is_underground)
+                for c in pattern.constructions_at(pos)
+            )
+            for pattern in pools[(es, nightlord)]
+        ):
+            possible_poi_types[(es, nightlord, pos)].add(0)
 
     return MapInfo(
         name_dict=name_dict,
@@ -213,4 +283,5 @@ def load_map_info(
         all_poi_pos=all_poi_pos,
         all_poi_construct_type=all_poi_construct_type,
         possible_poi_types=possible_poi_types,
+        categories=categories,
     )

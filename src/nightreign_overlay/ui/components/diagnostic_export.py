@@ -17,6 +17,7 @@ from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.log import get_logger
 from nightreign_overlay.core.paths import user_data_dir
 from nightreign_overlay.plugins.steam_recovery.api import recovery_directory
+from nightreign_overlay.plugins.map_detect.issue_reports import list_issue_reports
 
 log = get_logger(__name__)
 
@@ -71,6 +72,20 @@ class DiagnosticExportDialog(MessageBoxBase):
             | Qt.TextInteractionFlag.TextSelectableByKeyboard
         )
         self.viewLayout.addWidget(hint)
+        reports = list_issue_reports()
+        if reports:
+            recorded = ListWidget(self)
+            recorded.setMaximumHeight(100)
+            for item in reports:
+                recorded.addItem(
+                    tr(
+                        "settings.diagnostic_export.map_issue_record",
+                        time=item.get("recorded_at", ""),
+                        version=item.get("game_version", ""),
+                        map_id=item.get("map_id", ""),
+                    )
+                )
+            self.viewLayout.addWidget(recorded)
         self.descriptionEdit = TextEdit(self)
         self.descriptionEdit.setPlaceholderText(tr("settings.diagnostic_export.description"))
         self.descriptionEdit.setMinimumHeight(120)

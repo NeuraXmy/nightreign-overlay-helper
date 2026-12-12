@@ -4,6 +4,7 @@ from PIL import Image
 from PyQt6.QtCore import QRect, QSize, Qt, QTimer
 from PyQt6.QtGui import QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import (
+    QComboBox,
     QHBoxLayout,
     QSizePolicy,
     QVBoxLayout,
@@ -15,9 +16,10 @@ from nightreign_overlay.plugins.map_detect.detector import (
     MapDetector,
     MapPatternMatchResult,
     get_poi_image,
-    get_poi_key,
+    poi_key_for,
 )
-from nightreign_overlay.plugins.map_detect.resources import get_data_path
+from nightreign_overlay.plugins.map_detect.map_id_model import MapIdListModel
+from nightreign_overlay.plugins.map_detect.resources import VANILLA, get_data_path, terrain_image
 
 _NIGHTLORD_MARKER_SIZE = 115
 _PRISON_MARKER_SIZE = round(_NIGHTLORD_MARKER_SIZE / 6)
@@ -49,7 +51,7 @@ class _MapPreview(QWidget):
 
 
 class MapBrowserWindow(FluentWidget):
-    def __init__(self, tr, language: str | None = None, parent=None):
+    def __init__(self, tr, language: str | None = None, parent=None, *, game_version: str = VANILLA):
         super().__init__(parent)
         self.setMicaEffectEnabled(False)
         self._tr = tr
@@ -60,7 +62,7 @@ class MapBrowserWindow(FluentWidget):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(18, 18, 18, 18)
         layout.setSpacing(10)
-        self._detector = MapDetector(language=language)
+        self._detector = MapDetector(language=language, game_version=game_version)
         patterns = self._detector.info.patterns
         names = self._detector.info.name_dict
         filters = QHBoxLayout()
@@ -72,7 +74,9 @@ class MapBrowserWindow(FluentWidget):
         self.nightlord.addItem(tr("manual_filter.all_nightlords"))
         for nightlord in sorted({p.nightlord for p in patterns}):
             self.nightlord.addItem(names.get(100000 + nightlord, str(nightlord)), userData=nightlord)
-        self.map_id = ComboBox()
+        self.map_id = QComboBox()
+        self._map_id_model = MapIdListModel(self.map_id)
+        self.map_id.setModel(self._map_id_model)
         self.map_id.setMinimumWidth(92)
         self.map_id.setPlaceholderText(tr("manual_filter.map_id"))
         self.map_id.setAccessibleName(tr("manual_filter.map_id"))
@@ -114,12 +118,12 @@ class MapBrowserWindow(FluentWidget):
     def _refresh_ids(self) -> None:
         terrain = self.terrain.currentData()
         nightlord = self.nightlord.currentData()
-        self.map_id.clear()
-        for pattern in sorted(self._detector.info.patterns, key=lambda p: p.id):
-            if (terrain is None or pattern.earth_shifting == terrain) and (
-                nightlord is None or pattern.nightlord == nightlord
-            ):
-                self.map_id.addItem(str(pattern.id), userData=pattern.id)
+        self._map_id_model.set_ids(
+            pattern.id
+            for pattern in self._detector.info.patterns
+            if (terrain is None or pattern.earth_shifting == terrain)
+            and (nightlord is None or pattern.nightlord == nightlord)
+        )
         self.map_id.setCurrentIndex(-1)
         self.map_id.setEnabled(self.map_id.count() > 0)
 
@@ -146,23 +150,24 @@ class MapBrowserWindow(FluentWidget):
             return
         try:
             size = (750, 750)
-            bg = Image.open(get_data_path(f"maps/{pattern.earth_shifting}.jpg")).convert("RGBA").resize(size)
+            bg = Image.open(get_data_path(terrain_image(pattern.earth_shifting))).convert("RGBA").resize(size)
             # Place prison markers beneath every POI, including overlapping neighbouring POIs.
             with Image.open(get_data_path("icons/prison.png")) as source:
                 prison = source.convert("RGBA")
             prison.thumbnail((_PRISON_MARKER_SIZE, _PRISON_MARKER_SIZE), Image.Resampling.LANCZOS)
-            for pos, construct in pattern.pos_constructions.items():
+            for pos, construct in pattern.constructions():
                 if construct.type // 1000 == 46 and construct.type // 10 % 10 == 0:
                     x = int(pos[0] * size[0] / 750 - prison.width / 2)
                     y = int(pos[1] * size[1] / 750 - prison.height / 2)
                     bg.alpha_composite(prison, (x, y))
 
             # Draw all POIs first, so the map information layer remains readable above them.
-            for pos, construct in pattern.pos_constructions.items():
+            for pos, construct in pattern.constructions():
                 ctype = construct.type
-                if get_poi_key(ctype) is None:
+                poi_key = poi_key_for(self._detector.info, ctype)
+                if poi_key is None:
                     continue
-                icon = get_poi_image(ctype, with_subicon=True)
+                icon = get_poi_image(ctype, with_subicon=True, info=self._detector.info)
                 x = int(pos[0] * size[0] / 750 - icon.width / 2)
                 y = int(pos[1] * size[1] / 750 - icon.height / 2)
                 bg.alpha_composite(icon, (x, y))
