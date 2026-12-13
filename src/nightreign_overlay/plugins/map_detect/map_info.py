@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 Position = tuple[int, int]
 
 STD_MAP_SIZE = (750, 750)
+DEMON_MERCHANT_TYPE = 49400
 
 # 可用于识别的POI建筑类型列表前缀
 POI_CONSTRUCTS = [

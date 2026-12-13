@@ -18,7 +18,9 @@ from nightreign_overlay.plugins.map_detect.detector import (
     get_poi_image,
     poi_key_for,
 )
+from nightreign_overlay.plugins.map_detect.image_utils import draw_icon
 from nightreign_overlay.plugins.map_detect.map_id_model import MapIdListModel
+from nightreign_overlay.plugins.map_detect.map_info import DEMON_MERCHANT_TYPE
 from nightreign_overlay.plugins.map_detect.resources import VANILLA, get_data_path, terrain_image
 
 _NIGHTLORD_MARKER_SIZE = 115
@@ -164,6 +166,10 @@ class MapBrowserWindow(FluentWidget):
             # Draw all POIs first, so the map information layer remains readable above them.
             for pos, construct in pattern.constructions():
                 ctype = construct.type
+                if ctype == DEMON_MERCHANT_TYPE:
+                    with Image.open(get_data_path("icons/demon_merchant.png")) as source:
+                        draw_icon(bg, pos, source.convert("RGBA"), (30, 30))
+                    continue
                 poi_key = poi_key_for(self._detector.info, ctype)
                 if poi_key is None:
                     continue

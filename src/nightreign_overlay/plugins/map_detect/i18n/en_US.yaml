@@ -50,6 +50,7 @@ drawing:
   basement: 'Basement: {name}'
   flask: Flask
   merchant_village: Merchant Village
+  demon_merchant: Scale-Bearing Merchant
   floor_boss: '{floor}F: {name}'
   blessing: Blessing
   hidden_nightlord: ' (hidden Nightlord)'

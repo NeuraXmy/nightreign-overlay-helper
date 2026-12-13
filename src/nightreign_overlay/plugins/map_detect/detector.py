@@ -25,6 +25,7 @@ from nightreign_overlay.plugins.map_detect.image_utils import (
 )
 from nightreign_overlay.plugins.map_detect.localization import load_names, rendering_translator
 from nightreign_overlay.plugins.map_detect.map_info import (
+    DEMON_MERCHANT_TYPE,
     STD_MAP_SIZE,
     Construct,
     ConstructCategories,
@@ -1284,15 +1285,18 @@ class MapDetector:
                         outline_color,
                     )
                 )
-            # 商人村
-            if match(379):
+            if ctype == DEMON_MERCHANT_TYPE or match(379):
+                if ctype == DEMON_MERCHANT_TYPE:
+                    label, color = "demon_merchant", (160, 204, 175, 255)
+                else:
+                    label, color = "merchant_village", (235, 200, 140, 255)
                 y += scale_size(15)
                 texts.append(
                     (
                         (x, y),
-                        process_underground_name(self._tr("drawing.merchant_village")),
+                        process_underground_name(self._tr(f"drawing.{label}")),
                         font_size_small,
-                        (235, 200, 140, 255),
+                        color,
                         outline_w_small,
                         outline_color,
                     )
@@ -1385,7 +1389,7 @@ class MapDetector:
                     scale_size((20, 10 + info_text_y_offset)),
                     self._tr("drawing.event", name=event_text),
                     scale_size(22),
-                    (255, 255, 255, 255),
+                    (255, 255, 0, 255),
                     scale_size(3),
                     outline_color,
                     "lt",

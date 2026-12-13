@@ -50,6 +50,7 @@ drawing:
   basement: 地下室：{name}
   flask: 聖杯瓶
   merchant_village: 商人村
+  demon_merchant: 惡魔商人
   floor_boss: '{floor}F：{name}'
   blessing: 庇佑
   hidden_nightlord: （隱藏黑夜王）
