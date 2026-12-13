@@ -24,7 +24,7 @@ def test_great_hollow_treasure_positions_are_scaled_and_drawn_individually(monke
 
     detector._draw_overlay_image(result, (1500, 1500), 0)
 
-    assert markers == [((774, 1278), (60, 48)), ((600, 898), (60, 48)), ((514, 650), (60, 48))]
+    assert markers == [((774, 1278), (60, 60)), ((600, 898), (60, 60)), ((514, 650), (60, 60))]
 
 
 @pytest.mark.parametrize("version", GAME_VERSIONS)

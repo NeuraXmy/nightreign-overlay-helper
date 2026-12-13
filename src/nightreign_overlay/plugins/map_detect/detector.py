@@ -1316,7 +1316,7 @@ class MapDetector:
 
         # 宝藏
         if treasure_positions := self._treasure_positions.get((pattern.earth_shifting, pattern.treasure)):
-            treasure_icon = open_with_draw_size("icons/treasure.png", (30, 24))
+            treasure_icon = open_with_draw_size("icons/treasure.png", (30, 30))
             icons.extend((scale_size(pos), treasure_icon) for pos in treasure_positions)
 
         # 癫火塔

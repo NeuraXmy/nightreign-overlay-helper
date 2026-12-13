@@ -156,7 +156,7 @@ class MapBrowserWindow(FluentWidget):
                 prison = source.convert("RGBA")
             prison.thumbnail((_PRISON_MARKER_SIZE, _PRISON_MARKER_SIZE), Image.Resampling.LANCZOS)
             for pos, construct in pattern.constructions():
-                if construct.type // 1000 == 46 and construct.type // 10 % 10 == 0:
+                if construct.type // 10 in (4650, 4660, 4670, 4680):
                     x = int(pos[0] * size[0] / 750 - prison.width / 2)
                     y = int(pos[1] * size[1] / 750 - prison.height / 2)
                     bg.alpha_composite(prison, (x, y))
