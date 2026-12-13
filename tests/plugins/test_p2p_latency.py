@@ -382,7 +382,13 @@ def test_six_player_room_snapshot_fits_all_five_teammates(plugin, monkeypatch, s
     service.peers_changed.connect(window.set_peers)
     service._set_status("steam_ready", "Ready", "simulated")
     peers = [
-        {"steam_id": str(i), "name": f"Player {i}", "api": "messages", "state": "connected", "ping_ms": 40 + i}
+        {
+            "steam_id": str(i),
+            "name": f"Player {i}",
+            "api": "messages",
+            "state": "connected",
+            "ping_ms": 40 + i,
+        }
         for i in range(1, 6)
     ]
 
