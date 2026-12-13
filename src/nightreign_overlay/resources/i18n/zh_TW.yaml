@@ -163,6 +163,7 @@ settings:
     content: 重新啟動後套用設定
     button: 立即重新啟動
 about:
+  rain_quote: 「真希望雨能下不停...」
   project:
     title: 專案
     repo_button: 前往儲存庫

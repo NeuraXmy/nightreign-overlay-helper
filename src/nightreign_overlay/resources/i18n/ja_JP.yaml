@@ -159,6 +159,7 @@ settings:
     content: 設定の変更は再起動後に反映されます
     button: 今すぐ再起動
 about:
+  rain_quote: 「雨がずっと降り続けばいいのに...」
   project:
     title: プロジェクト
     repo_button: リポジトリを開く

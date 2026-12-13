@@ -165,6 +165,7 @@ settings:
     button: 立即重启
 
 about:
+  rain_quote: 「真希望雨能下不停...」
   project:
     title: 项目
     repo_button: 访问仓库

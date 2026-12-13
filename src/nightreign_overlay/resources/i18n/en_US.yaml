@@ -164,6 +164,7 @@ settings:
     content: Restart to apply the settings change.
     button: Restart now
 about:
+  rain_quote: 「I wish the rain would never stop...」
   project:
     title: Project
     repo_button: View repository

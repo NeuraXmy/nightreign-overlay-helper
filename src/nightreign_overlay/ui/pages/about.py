@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtWidgets import QWidget
-from qfluentwidgets import FluentIcon, HyperlinkCard, PushSettingCard, SettingCard
+from qfluentwidgets import CaptionLabel, FluentIcon, HyperlinkCard, PushSettingCard, SettingCard
 
 from nightreign_overlay.core.app_config import AppConfig
 from nightreign_overlay.core.config import ConfigStore
@@ -36,6 +36,7 @@ class AboutPage(ScrollPage):
         self._config = config
         self._store = store
         self.addWidget(Banner(self.view))
+        self.addWidget(CaptionLabel(tr("about.rain_quote"), self.view))
 
         project = SettingSection(tr("about.project.title"), self.view)
         project.addCards(
