@@ -32,6 +32,7 @@ from nightreign_overlay.plugins.map_detect.map_info import (
     MapPattern,
     Position,
     load_map_info,
+    load_treasure_positions,
 )
 from nightreign_overlay.plugins.map_detect.poi_cnn import BASE_CLASSES, PoiCnn
 from nightreign_overlay.plugins.map_detect.resources import (
@@ -453,7 +454,6 @@ class MapDetector:
         language: str | None = None,
         game_version: str = VANILLA,
     ) -> None:
-        self._missing_treasure_icons: set[int] = set()
         self._reported_draw_failure = False
         self._reported_alignment_failure = False
         self.config = config or MapDetectionSettings()
@@ -462,6 +462,7 @@ class MapDetector:
         self._tr = lambda key, **kwargs: localized.tr("map_detect", key, **kwargs)
         # 地图信息
         self.info = load_default_map_info(localized.language, game_version)
+        self._treasure_positions = load_treasure_positions(get_data_path("csv/treasure_positions.csv"))
         self._terrain_ids = terrain_ids(game_version)
 
         self._draws_since_gc = 0
@@ -1314,14 +1315,9 @@ class MapDetector:
                 )
 
         # 宝藏
-        treasure_id = pattern.treasure * 10 + pattern.earth_shifting
-        try:
-            treasure = open_with_draw_size(f"treasures/treasure_{treasure_id}.png", (800, 800))
-            icons.append((scale_size((375, 375)), treasure))
-        except FileNotFoundError:
-            if treasure_id not in self._missing_treasure_icons:
-                self._missing_treasure_icons.add(treasure_id)
-                log.warning("Treasure image not found: treasure_%d.png", treasure_id)
+        if treasure_positions := self._treasure_positions.get((pattern.earth_shifting, pattern.treasure)):
+            treasure_icon = open_with_draw_size("icons/treasure.png", (30, 24))
+            icons.extend((scale_size(pos), treasure_icon) for pos in treasure_positions)
 
         # 癫火塔
         if pattern.event_value == 3080:

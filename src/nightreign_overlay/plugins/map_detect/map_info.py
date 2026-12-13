@@ -152,6 +152,18 @@ def tgh_original_to_std_coord(p: tuple[float, float]) -> Position:
     )
 
 
+def load_treasure_positions(path: str) -> dict[tuple[int, int], list[Position]]:
+    positions: dict[tuple[int, int], list[Position]] = {}
+    with open(path, encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream):
+            terrain = int(row["terrain"])
+            distribution = int(row["distribution_id"])
+            point = (float(row["pixel_x"]), float(row["pixel_y"]))
+            transform = tgh_original_to_std_coord if terrain == 4 else original_to_std_coord
+            positions.setdefault((terrain, distribution), []).append(transform(point))
+    return positions
+
+
 def load_map_info(
     map_patterns_csv_path: str,
     constructs_csv_path: str,
