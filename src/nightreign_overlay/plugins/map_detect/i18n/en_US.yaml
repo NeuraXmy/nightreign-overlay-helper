@@ -63,7 +63,7 @@ settings:
     title: Switch game version
     content: Select the game version used for map data. Restart the tool to apply the change.
     vanilla: Vanilla
-    mmv_2_19: MMV-2.19 (Kimi Order Pack)
+    mmv_2_19: MMV-2.19 (Kimi Order Pack v2.8.1)
     restart: The game version was saved. Restart the tool to apply the change.
   browser:
     all_terrains: All terrains

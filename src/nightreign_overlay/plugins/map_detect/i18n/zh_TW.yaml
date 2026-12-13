@@ -63,7 +63,7 @@ settings:
     title: 切換遊戲版本
     content: 選擇地圖資料使用的遊戲版本。重新啟動工具後生效。
     vanilla: 原版
-    mmv_2_19: MMV-2.19（基米律法整合包）
+    mmv_2_19: MMV-2.19（基米律法整合包 v2.8.1）
     restart: 已儲存遊戲版本，請重新啟動工具以套用變更。
   browser:
     all_terrains: 所有地形
