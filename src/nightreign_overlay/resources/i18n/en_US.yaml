@@ -139,7 +139,7 @@ settings:
     content: Describe the problem, attach images and export a ZIP for your report
     button: Report
     hint: Includes current settings, logs, debug images and available crash details. Review for local paths or account identifiers before sending. Email the exported ZIP to {email}. If ZIP
-      files cannot be sent, rename the extension to .txt and try again
+      files cannot be sent, rename the extension to .txt and try again. If the issue concerns the Kimi Order Pack, include your pack version below.
     description: 'Problem description (optional): What happened? How can it be reproduced? Include the time, game
       resolution and relevant settings'
     attachments: Image attachments (optional)
