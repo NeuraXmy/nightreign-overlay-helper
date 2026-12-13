@@ -372,6 +372,43 @@ def test_mock_scenarios_update_rows_order_and_status(plugin):
     parent.deleteLater()
 
 
+@pytest.mark.parametrize("show_playtime", [False, True])
+def test_six_player_room_snapshot_fits_all_five_teammates(plugin, monkeypatch, show_playtime):
+    plugin.config.show_playtime.set(show_playtime)
+    window = _window(plugin)
+    window.manager.foreground.set_ui_active("main_window", True)
+    service = P2PService(window)
+    service.status_changed.connect(window.set_status)
+    service.peers_changed.connect(window.set_peers)
+    service._set_status("steam_ready", "Ready", "simulated")
+    peers = [
+        {"steam_id": str(i), "name": f"Player {i}", "api": "messages", "state": "connected", "ping_ms": 40 + i}
+        for i in range(1, 6)
+    ]
+
+    def publish(entries):
+        payload = json.dumps({"type": "snapshot", "peers": entries}) + chr(10)
+        monkeypatch.setattr(service.process, "readAllStandardOutput", lambda: payload.encode("utf-8"))
+        service._read_stdout()
+        process_events(5)
+
+    publish(peers)
+    assert service.status.peer_count == 5
+    assert window.peer_grid.count() == (20 if show_playtime else 15)
+    assert window.isVisible()
+    full_height = window.height()
+    for row in range(5):
+        ping = _row(window, row, 1)
+        assert ping.text() == f"{41 + row} ms"
+        assert ping.isVisible()
+        assert ping.mapTo(window, QPoint(0, ping.height())).y() <= full_height
+
+    publish(peers[:2])
+    assert service.status.peer_count == 2
+    assert window.peer_grid.count() == (8 if show_playtime else 6)
+    assert window.height() < full_height
+
+
 def test_mock_full_cycle_keeps_text_visible_and_fits_rows(plugin):
     window = _window(plugin)
     window.manager.foreground.set_ui_active("main_window", True)

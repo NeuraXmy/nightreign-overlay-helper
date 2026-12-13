@@ -8,8 +8,16 @@ internal sealed class SteamPeerReader(EtwPingMonitor? etw = null)
     private readonly HashSet<ulong> _lastPublishedPeers = new();
     private readonly SessionCandidateMemory _sessionCandidateMemory = new();
 
-    public IReadOnlyList<PeerSnapshot> ReadPeers()
+    public IReadOnlyList<PeerSnapshot> ReadPeers(bool partyConfirmedEmpty = false)
     {
+        if (partyConfirmedEmpty)
+        {
+            _lastPublishedPeers.Clear();
+            _sessionCandidateMemory.UpdateActiveSessions([]);
+            etw?.SyncTargets(new Dictionary<ulong, ulong>());
+            return [];
+        }
+
         var steamFriendsCandidates = GetSteamFriendsCandidates();
         // Discovery lists can disappear or contain stale metadata. Keep checking
         // confirmed sessions; actual session state/ETW determines peer presence.

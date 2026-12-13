@@ -137,12 +137,21 @@ internal static class Program
 
         Protocol.Status("steam_ready", BuildReadyMessage(etwEnabled, etwError), force: true);
         var reader = new SteamPeerReader(etw);
+        EmoteWheelPartyState? partyState = null;
+        var nextPartyLookup = DateTime.MinValue;
 
         try
         {
             while (!cancellationToken.IsCancellationRequested && !game.HasExited)
             {
-                Protocol.Snapshot(reader.ReadPeers(), SteamUser.GetSteamID().ToString());
+                var now = DateTime.Now;
+                if (partyState is null && now >= nextPartyLookup)
+                {
+                    partyState = EmoteWheelPartyState.Find(game);
+                    nextPartyLookup = now.AddSeconds(10);
+                }
+                var peers = reader.ReadPeers(partyState?.IsConfirmedEmpty(now) == true);
+                Protocol.Snapshot(peers, SteamUser.GetSteamID().ToString());
                 await Delay(cancellationToken);
             }
         }

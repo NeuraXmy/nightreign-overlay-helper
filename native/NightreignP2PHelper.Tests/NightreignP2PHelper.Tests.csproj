@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../NightreignP2PHelper/SteamPeerReader.cs" Link="SteamPeerReader.cs" />
+    <Compile Include="../NightreignP2PHelper/EmoteWheelPartyState.cs" Link="EmoteWheelPartyState.cs" />
     <Compile Include="../NightreignP2PHelper/SessionCandidateMemory.cs" Link="SessionCandidateMemory.cs" />
     <Compile Include="../NightreignP2PHelper/PeerPresencePolicy.cs" Link="PeerPresencePolicy.cs" />
     <Compile Include="../NightreignP2PHelper/PingAccumulator.cs" Link="PingAccumulator.cs" />

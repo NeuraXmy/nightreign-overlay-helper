@@ -42,6 +42,36 @@ var cases = new (string Name, Action Run)[]
         FakeSteam.Connect(2);
         ExpectPeers(new SteamPeerReader(new EtwPingMonitor()), 2);
     }),
+    ("A current empty mod roster suppresses P2P sessions until the roster changes", () =>
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            const string header = "2026-12-13 15:26:27.738|START|build=emote-gamepad-v12b|pid=17824";
+            const string heartbeat = "2026-12-13 15:46:13.748|NETWORK_STATE|transport=1|roster=0|members=0|unresolved=0";
+            var now = new DateTime(2026, 12, 13, 15, 46, 14);
+            var gameStarted = new DateTime(2026, 12, 13, 15, 26, 26);
+            var party = new EmoteWheelPartyState(path, 17824, gameStarted);
+            var reader = new SteamPeerReader();
+            FakeSteam.Friends.Add(2);
+            FakeSteam.Sessions[2] = new() { m_bConnectionActive = 1, m_nRemoteIP = 1, m_nRemotePort = 27015 };
+            ExpectPeers(reader, 2);
+            File.WriteAllLines(path, [header, heartbeat]);
+            if (!party.IsConfirmedEmpty(now) || reader.ReadPeers(party.IsConfirmedEmpty(now)).Count != 0)
+                throw new Exception("A non-member Steam connection was published.");
+            if (party.IsConfirmedEmpty(now.AddSeconds(15))
+                || new EmoteWheelPartyState(path, 999, gameStarted).IsConfirmedEmpty(now)
+                || new EmoteWheelPartyState(path, 17824, gameStarted.AddMinutes(1)).IsConfirmedEmpty(now))
+                throw new Exception("A stale or unrelated log suppressed the Steam snapshot.");
+            File.AppendAllLines(path, ["2026-12-13 15:46:14.000|ROSTER_BOUND|members=2"]);
+            if (party.IsConfirmedEmpty(now) || reader.ReadPeers(party.IsConfirmedEmpty(now)).Count != 1)
+                throw new Exception("A new roster did not restore peer discovery.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }),
     ("Snapshots expose actual friend relationships for both connected peers", () =>
     {
         FakeSteam.Friends.Add(2);
