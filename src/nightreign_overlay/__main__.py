@@ -11,6 +11,7 @@ from collections.abc import Sequence
 
 from nightreign_overlay.core.crash_diagnostics import record_fatal_tracebacks
 from nightreign_overlay.core.log import get_logger, setup_logging
+from nightreign_overlay.core.native_dumps import configure_windows_minidumps
 from nightreign_overlay.core.paths import DATA_DIR_ENV, log_dir
 from nightreign_overlay.meta import APP_ID, APP_NAME, APP_VERSION
 
@@ -56,6 +57,14 @@ def main() -> int:
     log.info("=== Launching %s %s (PID %d) ===", APP_NAME, APP_VERSION, os.getpid())
 
     with record_fatal_tracebacks(directory.parent / "crashes"):
+        if (
+            sys.platform == "win32"
+            and getattr(sys, "frozen", False)
+            and os.path.basename(sys.executable).casefold() == f"{APP_ID}.exe"
+            and not os.environ.get(DATA_DIR_ENV)
+        ):
+            status = configure_windows_minidumps(directory.parent / "crashes" / "native")
+            log.info("Windows native crash dumps: %s", status)
         # qfluentwidgets prints a promotional banner when first imported; keep the console clean.
         with contextlib.redirect_stdout(io.StringIO()):
             import qfluentwidgets  # noqa: F401

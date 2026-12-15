@@ -162,3 +162,25 @@ def test_only_about_button_opens_export_dialog(store, qapp, monkeypatch):
     page = about.AboutPage(store.bind(AppConfig, "app"), store=store)
     page.findChild(PushSettingCard).clicked.emit()
     assert opened == [page.window(), store, "exec", "delete"]
+
+
+def test_dump_checkbox_is_opt_in_and_passed_to_export(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(diagnostic_export, "list_native_dumps", lambda _: (tmp_path / "example.dmp",))
+    calls = []
+
+    def export(directory, destination, *_args, include_native_dumps, **_kwargs):
+        calls.append(include_native_dumps)
+        return diagnostics.DiagnosticArchive(destination, 0, ())
+
+    monkeypatch.setattr(diagnostic_export, "create_diagnostic_archive", export)
+    parent = QWidget()
+    for include in (False, True):
+        dialog = diagnostic_export.DiagnosticExportDialog(parent, data_directory=tmp_path)
+        assert not dialog.includeDumps.isHidden()
+        assert not dialog.includeDumps.isChecked()
+        dialog.includeDumps.setChecked(include)
+        dialog.validate()
+        _wait_for_export(qapp, dialog)
+        dialog.close()
+    assert calls == [False, True]
+    parent.close()

@@ -133,6 +133,8 @@ settings:
     export_success: All settings exported.
     failed: Operation failed. Check the settings file format, contents, and file permissions. The original settings file has not been replaced.
   diagnostic_export:
+    include_dumps: 'Include native Windows crash dumps'
+    dumps_hint: 'Dumps help identify the faulting thread and may contain memory fragments and local paths. Check that you are comfortable sharing them before sending.'
     map_issue_record: "Map recognition recorded: {time} - {version} - map ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: Report a problem
@@ -268,6 +270,11 @@ updates:
   history_limited: Only recent releases are available from this source; use the GitHub / Gitee / CNB links for the full history.
 
 diagnostics:
+  crash_title: 'Previous crash detected'
+  crash_content: '{reason}. Go to About → Feedback to export diagnostics and send feedback.'
+  crash_access_violation: 'The app encountered a memory access violation (0xC0000005)'
+  crash_fatal_error: 'The app encountered a fatal error'
+  crash_python_exception: 'The app encountered an unhandled Python exception'
   input_title: 'Some hotkeys are unavailable'
   input_failed: 'The input backend could not start. Check input permissions and the app log.'
   audio_title: 'Audio preview failed'

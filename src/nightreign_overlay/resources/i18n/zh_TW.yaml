@@ -135,6 +135,8 @@ settings:
     export_success: 已匯出所有設定。
     failed: 操作失敗，請檢查設定檔案格式、內容及檔案讀寫權限。原有設定檔案未被取代。
   diagnostic_export:
+    include_dumps: '包含 Windows 原生當機傾印'
+    dumps_hint: '傾印有助於找出故障執行緒，可能包含記憶體片段和本機路徑。傳送前請確認願意分享。'
     map_issue_record: "地圖辨識資訊已記錄：{time} - {version} - 地圖ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 問題回報
@@ -266,6 +268,11 @@ updates:
   history_limited: 目前更新來源僅提供近期版本。完整歷史請透過 GitHub / Gitee / CNB 連結查看。
 
 diagnostics:
+  crash_title: '偵測到上次當機'
+  crash_content: '{reason}。可以前往「關於 → 問題回饋」匯出診斷資訊並傳送回饋。'
+  crash_access_violation: '程式發生記憶體存取違規（0xC0000005）'
+  crash_fatal_error: '程式遇到致命錯誤'
+  crash_python_exception: '程式遇到未處理的 Python 例外'
   input_title: '部分快捷鍵無法使用'
   input_failed: '輸入元件未啟動。請檢查輸入裝置權限，詳情請見日誌。'
   audio_title: '試聽失敗'

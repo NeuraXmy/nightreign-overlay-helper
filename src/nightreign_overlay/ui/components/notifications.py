@@ -62,6 +62,9 @@ class DiagnosticNotices:
         self._last_shown = {notice: shown for notice, shown in self._last_shown.items() if now - shown < 30}
         self._last_shown.update(dict.fromkeys(notices, now))
         bar.closedSignal.connect(lambda: self._active.difference_update(notices))
+        for notice in notices:
+            if notice.on_shown is not None:
+                notice.on_shown()
 
     def _age(self, occurred_at: float) -> str:
         minutes = int(max(0, self._clock() - occurred_at)) // 60

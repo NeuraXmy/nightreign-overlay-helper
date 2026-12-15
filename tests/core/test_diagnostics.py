@@ -79,6 +79,7 @@ def test_archive_includes_settings_snapshot_and_only_selected_crash_evidence(tmp
     fatal = "crashes/python-fatal-20261126T112535_000000Z-123.log"
     (tmp_path / fatal).write_bytes(b"Fatal Python error: Aborted\n")
     (tmp_path / "crashes/python-fatal-active.log").touch()
+    (tmp_path / "crashes/.last-shown-fatal-log").write_text(fatal, encoding="ascii")
     (tmp_path / "crashes/unrelated.dmp").write_bytes(b"process memory")
     stored = tmp_path / "settings.yaml"
     stored.write_text("private_data: not for export", encoding="utf-8")

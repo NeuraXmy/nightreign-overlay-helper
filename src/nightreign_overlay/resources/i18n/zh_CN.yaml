@@ -140,6 +140,8 @@ settings:
     export_success: 已导出所有设置。
     failed: 操作失败，请检查设置文件格式、内容以及文件读写权限。原有设置文件未被替换。
   diagnostic_export:
+    include_dumps: '包含 Windows 原生崩溃转储'
+    dumps_hint: '转储有助于定位故障线程，可能包含内存片段和本机路径。发送前请确认愿意共享。'
     map_issue_record: "地图识别信息已记录：{time} - {version} - 地图ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 问题反馈
@@ -272,6 +274,11 @@ updates:
   history_limited: 当前更新源仅提供近期版本。完整历史请通过 GitHub / Gitee / CNB 链接查看。
 
 diagnostics:
+  crash_title: '检测到上次崩溃'
+  crash_content: '{reason}。可以前往「关于 → 问题反馈」导出诊断信息并发送反馈。'
+  crash_access_violation: '程序发生内存访问违规（0xC0000005）'
+  crash_fatal_error: '程序遇到致命错误'
+  crash_python_exception: '程序遇到未处理的 Python 异常'
   input_title: '部分热键不可用'
   input_failed: '输入组件未启动。请检查键盘、鼠标或手柄权限，详情见应用日志。'
   audio_title: '试听失败'

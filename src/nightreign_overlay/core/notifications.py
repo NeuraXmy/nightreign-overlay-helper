@@ -12,3 +12,4 @@ class DiagnosticNotice:
     persistent: bool = False
     occurred_at: float = field(default_factory=monotonic, compare=False)
     is_current: Callable[[], bool] = field(default=lambda: True, compare=False, repr=False)
+    on_shown: Callable[[], None] | None = field(default=None, compare=False, repr=False)

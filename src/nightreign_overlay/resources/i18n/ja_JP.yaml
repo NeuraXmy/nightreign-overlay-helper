@@ -131,6 +131,8 @@ settings:
     export_success: すべての設定をエクスポートしました。
     failed: 操作に失敗しました。設定ファイルの形式、内容、読み書き権限を確認してください。元の設定ファイルは変更されていません。
   diagnostic_export:
+    include_dumps: 'Windows のネイティブクラッシュダンプを含める'
+    dumps_hint: 'ダンプは障害が発生したスレッドの特定に役立ちます。メモリの断片やローカルパスが含まれることがあるため、共有してよいか送信前に確認してください。'
     map_issue_record: "地図認識情報を記録済み：{time} - {version} - 地図ID {map_id}"
     feedback_email: nroh-report@qq.com
     title: 問題を報告
@@ -262,6 +264,11 @@ updates:
   history_limited: この更新元では最近のリリースのみを表示しています。全履歴は GitHub / Gitee / CNB リンクで確認できます。
 
 diagnostics:
+  crash_title: '前回のクラッシュを検出しました'
+  crash_content: '{reason}。「このアプリについて → フィードバック」から診断情報をエクスポートして報告できます。'
+  crash_access_violation: 'メモリアクセス違反（0xC0000005）が発生しました'
+  crash_fatal_error: '致命的なエラーが発生しました'
+  crash_python_exception: '未処理の Python 例外が発生しました'
   input_title: '一部のホットキーが利用できません'
   input_failed: '入力機能を起動できませんでした。入力の権限とログを確認してください。'
   audio_title: '試聴できませんでした'

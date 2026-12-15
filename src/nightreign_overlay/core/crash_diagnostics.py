@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import faulthandler
+import json
 import ntpath
 import os
 import subprocess
 import sys
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -14,11 +16,12 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 from nightreign_overlay.core.log import get_logger
-from nightreign_overlay.meta import APP_ID
+from nightreign_overlay.meta import APP_ID, APP_VERSION
 
 log = get_logger(__name__)
 
 FATAL_LOG_PATTERN = "python-fatal-*.log"
+_SHOWN_CRASH_FILE = ".last-shown-fatal-log"
 _FATAL_LOG_LIMIT = 10
 _WINDOWS_EVENT_LIMIT = 20
 _WINDOWS_EVENT_DAYS = 14
@@ -38,16 +41,21 @@ _WINDOWS_EVENT_FIELDS = {
     "ExceptionCode": "exception_code",
     "FaultingOffset": "fault_offset",
     "ProcessId": "process_id",
+    "ProcessCreationTime": "process_creation_filetime",
 }
 
 
 @contextmanager
 def record_fatal_tracebacks(directory: Path) -> Iterator[None]:
     """Keep a dedicated file descriptor open for faulthandler; never rotate it in use."""
-    path = directory / f"python-fatal-{datetime.now(UTC):%Y%m%dT%H%M%S_%fZ}-{os.getpid()}.log"
+    started = datetime.now(UTC)
+    pid = os.getpid()
+    run_id = f"{started:%Y%m%dT%H%M%S_%fZ}-{pid}"
+    path = directory / f"python-fatal-{run_id}.log"
+    metadata = path.with_suffix(".json")
     try:
         directory.mkdir(parents=True, exist_ok=True)
-        stream = path.open("xb")
+        stream = path.open("xb", buffering=0)
     except OSError:
         log.warning("Could not open a file for fatal error diagnostics", exc_info=True)
         yield
@@ -64,7 +72,32 @@ def record_fatal_tracebacks(directory: Path) -> Iterator[None]:
                 return
             try:
                 _prune_fatal_logs(directory, path)
-                yield
+                try:
+                    metadata.write_text(
+                        json.dumps(
+                            {
+                                "run_id": run_id,
+                                "pid": pid,
+                                "started_at_utc": started.isoformat(),
+                                "app_version": APP_VERSION,
+                                "python": sys.version,
+                                "executable": Path(sys.executable).name,
+                                "frozen": bool(getattr(sys, "frozen", False)),
+                            }
+                        ),
+                        encoding="utf-8",
+                    )
+                except OSError:
+                    log.debug("Could not record crash session metadata", exc_info=True)
+                try:
+                    yield
+                except Exception:
+                    try:
+                        stream.write(b"Unhandled Python exception\n")
+                        stream.write(traceback.format_exc().encode("utf-8", errors="backslashreplace"))
+                    except (OSError, ValueError):
+                        log.debug("Could not record an unhandled Python exception", exc_info=True)
+                    raise
             finally:
                 # faulthandler keeps the raw descriptor, not the file's lifetime.
                 faulthandler.disable()
@@ -77,6 +110,7 @@ def record_fatal_tracebacks(directory: Path) -> Iterator[None]:
         try:
             if path.stat().st_size == 0:
                 path.unlink()
+                metadata.unlink(missing_ok=True)
         except OSError:
             log.debug("Could not remove an empty fatal error log", exc_info=True)
 
@@ -87,8 +121,44 @@ def _prune_fatal_logs(directory: Path, current: Path) -> None:
         previous = [path for path in previous if path != current and not path.is_symlink()]
         for expired in previous[_FATAL_LOG_LIMIT - 1 :]:
             expired.unlink(missing_ok=True)
+            expired.with_suffix(".json").unlink(missing_ok=True)
     except OSError:
         log.debug("Could not prune old fatal error logs", exc_info=True)
+
+
+def latest_unshown_fatal_log(directory: Path) -> tuple[Path, str] | None:
+    """Find the latest unseen fatal traceback and classify its first line."""
+    try:
+        shown = (directory / _SHOWN_CRASH_FILE).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        shown = ""
+    for path in sorted(directory.glob(FATAL_LOG_PATTERN), reverse=True):
+        if path.name <= shown:
+            break
+        try:
+            if path.is_symlink() or not path.is_file():
+                continue
+            with path.open("rb") as stream:
+                header = stream.readline(256).rstrip().lower()
+        except OSError:
+            continue
+        if header == b"windows fatal exception: access violation":
+            return path, "access_violation"
+        if header == b"unhandled python exception":
+            return path, "python_exception"
+        if header.startswith((b"fatal python error:", b"windows fatal exception:")):
+            return path, "fatal_error"
+    return None
+
+
+def mark_fatal_log_shown(path: Path) -> None:
+    marker = path.with_name(_SHOWN_CRASH_FILE)
+    temporary = marker.with_suffix(".tmp")
+    try:
+        temporary.write_text(path.name, encoding="ascii")
+        temporary.replace(marker)
+    except (OSError, UnicodeError):
+        log.debug("Could not persist the last shown crash notice", exc_info=True)
 
 
 def read_windows_application_errors() -> dict[str, object] | None:

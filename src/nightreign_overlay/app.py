@@ -16,12 +16,13 @@ from qfluentwidgets import FluentTranslator
 from nightreign_overlay.core import i18n
 from nightreign_overlay.core.app_config import APP_CONFIG_NAMESPACE, AppConfig
 from nightreign_overlay.core.config import ConfigStore
+from nightreign_overlay.core.crash_diagnostics import latest_unshown_fatal_log, mark_fatal_log_shown
 from nightreign_overlay.core.debug import DebugImageApi, DebugImageService
 from nightreign_overlay.core.events import EventBus
 from nightreign_overlay.core.game_window import ForegroundPolicy, GameWindowMonitor
 from nightreign_overlay.core.log import get_logger, set_log_level
 from nightreign_overlay.core.notifications import DiagnosticNotice
-from nightreign_overlay.core.paths import resource_path, settings_file
+from nightreign_overlay.core.paths import resource_path, settings_file, user_data_dir
 from nightreign_overlay.core.services import ServiceRegistry
 from nightreign_overlay.core.single_instance import SingleInstance
 from nightreign_overlay.meta import APP_AUTHOR, APP_ID, APP_NAME, APP_VERSION
@@ -181,6 +182,16 @@ class Application(QObject):
         )
         self.game_monitor.start()
         self.plugins.start()
+        if crash := latest_unshown_fatal_log(user_data_dir() / "crashes"):
+            path, reason = crash
+            self.notices.add(
+                DiagnosticNotice(
+                    i18n.tr("diagnostics.crash_title"),
+                    i18n.tr("diagnostics.crash_content", reason=i18n.tr(f"diagnostics.crash_{reason}")),
+                    persistent=True,
+                    on_shown=lambda: mark_fatal_log_shown(path),
+                )
+            )
         if self.store.load_failed:
             backup = self.store.load_backup
             content = (

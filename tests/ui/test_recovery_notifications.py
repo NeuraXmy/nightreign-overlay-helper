@@ -1,7 +1,7 @@
 """Main-window diagnostic alerts retain the time of hidden-window failures."""
 
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from qfluentwidgets import InfoBarPosition
 
@@ -43,6 +43,21 @@ def test_visible_alert_shows_at_once_and_omits_age(qapp):
         assert show.call_args.kwargs["content"] == "Connection reset"
         notices.add(DiagnosticNotice("Time", "Connection reset"))
         show.assert_called_once()
+
+
+def test_hidden_crash_alert_is_marked_only_when_shown(qapp):
+    window = SimpleNamespace(is_present=False)
+    notices = DiagnosticNotices(window)
+    mark_shown = Mock()
+    with patch("nightreign_overlay.ui.components.notifications.InfoBar.error") as show:
+        notices.add(DiagnosticNotice("Crash", "Access violation", persistent=True, on_shown=mark_shown))
+        mark_shown.assert_not_called()
+        window.is_present = True
+        notices.show_pending(True)
+        notices.show_pending(True)
+        assert show.call_args.kwargs["position"] == InfoBarPosition.TOP_RIGHT
+        assert show.call_args.kwargs["duration"] == -1
+        mark_shown.assert_called_once_with()
 
 
 def test_stale_capture_alert_is_discarded_before_display(qapp):

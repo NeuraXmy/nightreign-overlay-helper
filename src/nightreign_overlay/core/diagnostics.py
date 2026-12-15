@@ -18,6 +18,7 @@ from PIL import Image
 
 from nightreign_overlay.core.crash_diagnostics import FATAL_LOG_PATTERN, read_windows_application_errors
 from nightreign_overlay.core.log import ROOT_LOGGER_NAME
+from nightreign_overlay.core.native_dumps import list_native_dumps
 from nightreign_overlay.meta import APP_ID, APP_VERSION
 
 
@@ -36,6 +37,7 @@ def create_diagnostic_archive(
     helper_directory: Path | None = None,
     *,
     settings: dict[str, Any] | None = None,
+    include_native_dumps: bool = False,
 ) -> DiagnosticArchive:
     """Export a settings snapshot, diagnostic evidence and explicitly selected images.
 
@@ -86,6 +88,16 @@ def create_diagnostic_archive(
             if source.resolve() == destination:
                 raise ValueError("The archive destination would overwrite a diagnostic source file")
             sources.append((source, source.relative_to(root).as_posix(), False))
+            metadata = source.with_suffix(".json")
+            if metadata.is_file() and not metadata.is_symlink():
+                if metadata.resolve() == destination:
+                    raise ValueError("The archive destination would overwrite crash metadata")
+                sources.append((metadata, metadata.relative_to(root).as_posix(), False))
+        if include_native_dumps:
+            for source in list_native_dumps(crashes / "native"):
+                if source.resolve() == destination:
+                    raise ValueError("The archive destination would overwrite a native dump")
+                sources.append((source, source.relative_to(root).as_posix(), False))
     # Native IPC lives in LocalAppData, separate from the roaming application logs.
     # Include JSON evidence only; live lock files and temporary writes are excluded.
     helper_source = helper_directory if helper_directory is not None else root / "identity"

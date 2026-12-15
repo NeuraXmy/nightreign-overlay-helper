@@ -9,12 +9,21 @@ from typing import Any
 from PyQt6.QtCore import QObject, QRunnable, Qt, QThreadPool, QUrl, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QCloseEvent, QDesktopServices
 from PyQt6.QtWidgets import QAbstractItemView, QFileDialog, QHBoxLayout, QWidget
-from qfluentwidgets import BodyLabel, ListWidget, MessageBoxBase, PushButton, SubtitleLabel, TextEdit
+from qfluentwidgets import (
+    BodyLabel,
+    CheckBox,
+    ListWidget,
+    MessageBoxBase,
+    PushButton,
+    SubtitleLabel,
+    TextEdit,
+)
 
 from nightreign_overlay.core.config import ConfigStore
 from nightreign_overlay.core.diagnostics import DiagnosticArchive, create_diagnostic_archive
 from nightreign_overlay.core.i18n import tr
 from nightreign_overlay.core.log import get_logger
+from nightreign_overlay.core.native_dumps import list_native_dumps
 from nightreign_overlay.core.paths import user_data_dir
 from nightreign_overlay.plugins.map_detect.issue_reports import list_issue_reports
 from nightreign_overlay.plugins.steam_recovery.api import recovery_directory
@@ -34,15 +43,19 @@ class _ExportTask(QRunnable):
         description: str,
         attachments: tuple[Path, ...],
         settings: dict[str, Any] | None,
+        include_native_dumps: bool,
     ) -> None:
         super().__init__()
         self.signals = _ExportSignals()
         self._arguments = directory, destination, description, attachments, recovery_directory()
         self._settings = settings
+        self._include_native_dumps = include_native_dumps
 
     def run(self) -> None:
         try:
-            result = create_diagnostic_archive(*self._arguments, settings=self._settings)
+            result = create_diagnostic_archive(
+                *self._arguments, settings=self._settings, include_native_dumps=self._include_native_dumps
+            )
         except Exception as error:
             log.exception("Failed to export diagnostic archive")
             self.signals.finished.emit(None, str(error))
@@ -105,6 +118,14 @@ class DiagnosticExportDialog(MessageBoxBase):
         buttons.addWidget(self.removeButton)
         buttons.addStretch()
         self.viewLayout.addLayout(buttons)
+        self.includeDumps = CheckBox(tr("settings.diagnostic_export.include_dumps"), self)
+        if list_native_dumps(self._directory / "crashes" / "native"):
+            self.viewLayout.addWidget(self.includeDumps)
+            dump_hint = BodyLabel(tr("settings.diagnostic_export.dumps_hint"), self)
+            dump_hint.setWordWrap(True)
+            self.viewLayout.addWidget(dump_hint)
+        else:
+            self.includeDumps.hide()
         self.statusLabel = BodyLabel("", self)
         self.statusLabel.setWordWrap(True)
         self.statusLabel.setTextFormat(Qt.TextFormat.PlainText)
@@ -148,6 +169,7 @@ class DiagnosticExportDialog(MessageBoxBase):
             self.descriptionEdit.toPlainText(),
             tuple(self._attachments),
             self._store.snapshot(include_unknown=False) if self._store is not None else None,
+            self.includeDumps.isChecked(),
         )
         self._task.signals.finished.connect(self._on_finished)
         self._set_busy(True)
@@ -159,7 +181,7 @@ class DiagnosticExportDialog(MessageBoxBase):
         self.yesButton.setEnabled(not busy)
         self.cancelButton.setEnabled(not busy)
         self.descriptionEdit.setReadOnly(busy or self._result is not None)
-        for widget in (self.addButton, self.removeButton, self.attachmentList):
+        for widget in (self.addButton, self.removeButton, self.attachmentList, self.includeDumps):
             widget.setEnabled(not busy and self._result is None)
 
     @pyqtSlot(object, str)
