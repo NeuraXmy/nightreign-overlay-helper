@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import socket
@@ -20,11 +19,11 @@ from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from nightreign_overlay.core.log import get_logger
-from nightreign_overlay.meta import CNB_REPO, GITEE_REPO, GITHUB_REPO
+from nightreign_overlay.meta import CNB_REPO, GITHUB_REPO
 
 CHECK_TIMEOUT = 10.0
-REPOSITORIES = {"github": GITHUB_REPO, "gitee": GITEE_REPO, "cnb": CNB_REPO}
-SOURCE_NAMES = {"github": "GitHub", "gitee": "Gitee", "cnb": "CNB"}
+REPOSITORIES = {"github": GITHUB_REPO, "cnb": CNB_REPO}
+SOURCE_NAMES = {"github": "GitHub", "cnb": "CNB"}
 log = get_logger(__name__)
 
 
@@ -52,8 +51,6 @@ class Release:
     filename: str
     limited_history: bool = False
     body_is_html: bool = False
-    split_manifest: bool = False
-    attachments: tuple[tuple[str, str], ...] = ()
 
     @property
     def page_url(self) -> str:
@@ -170,18 +167,18 @@ def fetch_github_feed(deadline: float) -> list[Release]:
 def fetch_releases(source: str, deadline: float) -> list[Release]:
     if source == "cnb":
         return fetch_cnb_releases(deadline)
+    if source != "github":
+        raise ValueError(f"Unknown update source: {source}")
     try:
-        return _fetch_api_releases(source, deadline)
+        return _fetch_github_releases(deadline)
     except HTTPError as error:
-        if source != "github" or error.code not in (403, 429):
+        if error.code not in (403, 429):
             raise
         log.debug("GitHub API returned HTTP %s; trying the public release feed", error.code)
         return fetch_github_feed(deadline)
 
 
-def _fetch_api_releases(source: str, deadline: float) -> list[Release]:
-    repo = REPOSITORIES[source]
-    base = "https://api.github.com/repos" if source == "github" else "https://gitee.com/api/v5/repos"
+def _fetch_github_releases(deadline: float) -> list[Release]:
     releases = []
     page = 1
     while True:
@@ -189,7 +186,7 @@ def _fetch_api_releases(source: str, deadline: float) -> list[Release]:
         if remaining <= 0:
             raise TimeoutError("Release check timed out")
         request = Request(
-            f"{base}/{repo}/releases?per_page=100&page={page}",
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=100&page={page}",
             headers={"User-Agent": "NightreignOverlayHelper", "Accept": "application/json"},
         )
         with urlopen(request, timeout=remaining) as response:
@@ -206,11 +203,11 @@ def _fetch_api_releases(source: str, deadline: float) -> list[Release]:
             if item.get("draft") or item.get("prerelease") or version is None or version < (1, 0, 1):
                 continue
             filename = f"nightreign-overlay-helper-{tag}-windows-x64.zip"
-            assets = item.get("assets") or {}
-            assets = assets if isinstance(assets, list) else assets.get("links", [])
+            assets = item.get("assets") or []
+            assets = assets if isinstance(assets, list) else []
             url = next(
                 (
-                    a.get("browser_download_url") or a.get("direct_asset_url") or a.get("url", "")
+                    a.get("browser_download_url") or ""
                     for a in assets
                     if isinstance(a, dict) and a.get("name") == filename
                 ),
@@ -218,47 +215,16 @@ def _fetch_api_releases(source: str, deadline: float) -> list[Release]:
             )
             if url and not url.startswith("https://"):
                 url = ""
-            releases.append(Release(tag, item.get("body") or "", source, url, filename))
+            releases.append(Release(tag, item.get("body") or "", "github", url, filename))
         if len(items) < 100:
             break
         page += 1
     releases.sort(key=lambda r: stable_version(r.tag), reverse=True)
-    if source == "gitee" and releases and not releases[0].download_url:
-        latest = releases[0]
-        # Gitee's release list does not consistently embed attachment objects.
-        item = next(item for item in items if item.get("tag_name") == latest.tag) if page == 1 else None
-        if item is None:
-            request = Request(f"{base}/{repo}/releases/tags/{latest.tag}")
-            with urlopen(request, timeout=max(0.01, deadline - time.monotonic())) as response:
-                item = json.load(response)
-        request = Request(f"{base}/{repo}/releases/{item['id']}/attach_files?per_page=100")
-        with urlopen(request, timeout=max(0.01, deadline - time.monotonic())) as response:
-            attachments = json.load(response)
-        url = next(
-            (a.get("browser_download_url", "") for a in attachments if a.get("name") == latest.filename), ""
-        )
-        manifest_url = next(
-            (
-                a.get("browser_download_url", "")
-                for a in attachments
-                if a.get("name") == latest.filename + ".manifest.json"
-            ),
-            "",
-        )
-        releases[0] = Release(
-            latest.tag,
-            latest.body,
-            source,
-            (url or manifest_url) if (url or manifest_url).startswith("https://") else "",
-            latest.filename,
-            split_manifest=not url and bool(manifest_url),
-            attachments=tuple((a["name"], a.get("browser_download_url", "")) for a in attachments),
-        )
     return releases
 
 
 def check_releases(timeout: float = CHECK_TIMEOUT) -> list[Release]:
-    """Probe all sources concurrently; choose newest, then GitHub/Gitee/CNB on ties.
+    """Probe all sources concurrently; choose newest, then GitHub on ties.
 
     Daemon network threads cannot delay process exit if an OS DNS call stalls.
     The coordinator never waits for them beyond the shared deadline.
@@ -358,13 +324,6 @@ def download_release(
     cancellation = cancellation or DownloadCancellation()
     try:
         cancellation.check()
-        if release.split_manifest:
-            _download_parts(release, temporary, progress, cancellation)
-            if not zipfile.is_zipfile(temporary):
-                raise OSError("The download is not a ZIP archive")
-            cancellation.check()
-            temporary.replace(destination)
-            return destination
         request = Request(release.download_url, headers={"User-Agent": "NightreignOverlayHelper"})
         with cancellation.open(request) as response, temporary.open("wb") as output:
             expected = response.headers.get("Content-Length")
@@ -391,56 +350,3 @@ def download_release(
     finally:
         temporary.unlink(missing_ok=True)
     return destination
-
-
-def _download_parts(
-    release: Release,
-    temporary: Path,
-    progress: Callable[[int, int], None] | None,
-    cancellation: DownloadCancellation,
-) -> None:
-    with cancellation.open(Request(release.download_url)) as response:
-        payload = response.read(1024 * 1024 + 1)
-    cancellation.check()
-    if len(payload) > 1024 * 1024:
-        raise ValueError("Split manifest too large")
-    manifest = json.loads(payload)
-    parts = manifest.get("parts", [])
-    if (
-        manifest.get("format") != 1
-        or manifest.get("filename") != release.filename
-        or not isinstance(parts, list)
-        or not 1 <= len(parts) <= 100
-    ):
-        raise ValueError("Invalid split manifest")
-    urls = dict(release.attachments)
-    digest = hashlib.sha256()
-    total = 0
-    if progress:
-        progress(0, manifest["size"])
-    with temporary.open("wb") as output:
-        for index, part in enumerate(parts, 1):
-            cancellation.check()
-            name = f"{release.filename}.{index:03d}"
-            url = urls.get(name, "")
-            if part.get("name") != name or not url.startswith("https://"):
-                raise ValueError("Missing or invalid split attachment")
-            part_hash = hashlib.sha256()
-            size = 0
-            with cancellation.open(Request(url)) as response:
-                while chunk := response.read(1024 * 1024):
-                    cancellation.check()
-                    size += len(chunk)
-                    if size > part["size"]:
-                        raise ValueError("Split attachment exceeds expected size")
-                    output.write(chunk)
-                    part_hash.update(chunk)
-                    digest.update(chunk)
-                    if progress:
-                        progress(total + size, manifest["size"])
-            cancellation.check()
-            if size != part["size"] or part_hash.hexdigest() != part["sha256"]:
-                raise ValueError("Split attachment verification failed")
-            total += size
-    if total != manifest["size"] or digest.hexdigest() != manifest["sha256"]:
-        raise ValueError("Merged ZIP verification failed")

@@ -30,7 +30,7 @@ def test_automatic_failure_and_latest_are_silent(qapp, monkeypatch):
     delete_qobjects(controller, window)
 
 
-@pytest.mark.parametrize("source,label", [("gitee", "Gitee"), ("cnb", "CNB")])
+@pytest.mark.parametrize("source,label", [("github", "GitHub"), ("cnb", "CNB")])
 def test_new_version_shows_notes_and_download_source(qapp, monkeypatch, source, label):
     translator = i18n.Translator("en_US")
     translator.load_dir(i18n.CORE_NAMESPACE, resource_path("i18n"))
@@ -126,7 +126,7 @@ def test_download_progress_and_result_stay_in_dialog(qapp, monkeypatch, tmp_path
     monkeypatch.setattr(updates.QDesktopServices, "openUrl", lambda *a: True)
     window = Window()
     controller = updates.UpdateController(window)
-    release = updates.Release("v1.0.2", "notes", "gitee", "https://gitee.com/a.zip", "a.zip")
+    release = updates.Release("v1.0.2", "notes", "cnb", "https://cnb.cool/a.zip", "a.zip")
     controller._checked([release], "")
     dialog = controller._dialog
     controller._downloading = True
@@ -155,7 +155,7 @@ def test_download_progress_and_result_stay_in_dialog(qapp, monkeypatch, tmp_path
 def test_download_speed_uses_recent_bytes_and_drops_when_stalled(qapp, monkeypatch):
     window = Window()
     controller = updates.UpdateController(window)
-    release = updates.Release("v1.0.2", "notes", "gitee", "https://gitee.com/a.zip", "a.zip")
+    release = updates.Release("v1.0.2", "notes", "cnb", "https://cnb.cool/a.zip", "a.zip")
     controller._dialog = updates.ReleaseDialog([release], True, window)
     controller._downloading = True
     now = [10.0]
@@ -177,7 +177,7 @@ def test_download_logs_start_and_outcome(qapp, monkeypatch, tmp_path, caplog, re
 
     window = Window()
     controller = updates.UpdateController(window)
-    release = updates.Release("v1.0.2", "notes", "gitee", "https://gitee.com/a.zip", "a.zip")
+    release = updates.Release("v1.0.2", "notes", "cnb", "https://cnb.cool/a.zip", "a.zip")
     destination = tmp_path / "a.zip"
     monkeypatch.setattr(updates.QFileDialog, "getSaveFileName", lambda *a: (str(destination), ""))
 
@@ -203,7 +203,7 @@ def test_download_logs_start_and_outcome(qapp, monkeypatch, tmp_path, caplog, re
     assert "Update download started:" in caplog.text
     outcome = {"success": "completed", "failure": "failed", "cancelled": "cancelled"}[result]
     assert f"Update download {outcome}:" in caplog.text
-    assert "version=v1.0.2 source=gitee" in caplog.text
+    assert "version=v1.0.2 source=cnb" in caplog.text
     controller.shutdown()
     delete_qobjects(controller, window)
 
@@ -217,7 +217,7 @@ def test_closing_dialog_cancels_download_without_feedback(qapp, monkeypatch, esc
     monkeypatch.setattr(updates.QDesktopServices, "openUrl", lambda *a: messages.append("open"))
     window = Window()
     controller = updates.UpdateController(window)
-    release = updates.Release("v1.0.2", "notes", "gitee", "https://gitee.com/a.zip", "a.zip")
+    release = updates.Release("v1.0.2", "notes", "cnb", "https://cnb.cool/a.zip", "a.zip")
     controller._checked([release], "")
     controller._downloading = True
     cancellation = controller._cancellation = updates.DownloadCancellation()
@@ -254,7 +254,7 @@ def test_skip_version_persists_and_only_suppresses_automatic_checks(qapp, store,
     controller._checked([release], "")
     assert not dialog.isVisible()
     # A different source or a temporary older result cannot bypass the skip.
-    controller._checked([updates.Release("1.0.2", "mirror", "gitee", "", "")], "")
+    controller._checked([updates.Release("1.0.2", "mirror", "cnb", "", "")], "")
     assert not dialog.isVisible()
     controller._manual = True
     controller._checked([release], "")
@@ -265,7 +265,7 @@ def test_skip_version_persists_and_only_suppresses_automatic_checks(qapp, store,
     assert controller._dialog.isVisible()
     assert not hasattr(controller._dialog, "skipButton")
     controller._dialog.close()
-    newer = updates.Release("v1.0.3", "new notes", "gitee", "", "a.zip")
+    newer = updates.Release("v1.0.3", "new notes", "cnb", "", "a.zip")
     controller._checked([newer, release], "")
     assert controller._dialog.isVisible()
     assert "v1.0.3" in controller._dialog.browser.toPlainText()

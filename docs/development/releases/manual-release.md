@@ -43,8 +43,7 @@ $env:CNB_REPO = 'NeuraXmy/nightreign-overlay-helper'
 $env:PYTHONIOENCODING = 'utf-8'
 ```
 
-仅在同步 Gitee 时读取 `GITEE_REPO`，优先使用 GitHub 仓库 Actions Variable 的同名配置，并与
-[`meta.py`](../../../src/nightreign_overlay/meta.py) 核对；CNB 仓库也应与客户端配置一致。
+仅在同步 Gitee 时读取 `GITEE_REPO`，优先使用 GitHub 仓库 Actions Variable 的同名配置。CNB 仓库应与客户端配置一致。
 若配置不存在或不一致，先查明目标仓库，不能静默改用其他仓库。
 
 ## 1. 准备提交、版本与说明

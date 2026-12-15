@@ -25,7 +25,7 @@ from nightreign_overlay.core.updates import (
     download_release,
     is_newer,
 )
-from nightreign_overlay.meta import APP_VERSION, CNB_REPO, GITEE_REPO, REPO_URL
+from nightreign_overlay.meta import APP_VERSION, CNB_REPO, REPO_URL
 from nightreign_overlay.ui.markdown import MarkdownTextBrowser, configure_markdown_browser
 
 log = get_logger(__name__)
@@ -79,7 +79,6 @@ class ReleaseDialog(QDialog):
         layout.addWidget(hint)
         links = BodyLabel(
             f'<a href="{REPO_URL}/releases">GitHub</a> · '
-            f'<a href="https://gitee.com/{GITEE_REPO}/releases">Gitee</a> · '
             f'<a href="https://cnb.cool/{CNB_REPO}/-/releases">CNB</a>',
             self,
         )

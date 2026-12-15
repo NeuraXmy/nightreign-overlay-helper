@@ -131,10 +131,10 @@ GitHub 的手动构建入口需要构建 workflow 先进入默认分支。
 
 1. 创建公开的 Gitee 仓库，并用 README 初始化默认分支；仓库仅用于 Release，无需推送源码。
 2. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中，添加 Secret `GITEE_TOKEN`（具有目标仓库 Release 和附件上传权限的 Gitee 私人令牌），以及 Variable `GITEE_REPO`（`owner/repo`）。
-3. 核对应用 `src/nightreign_overlay/meta.py` 的 `GITEE_REPO` 与上述变量一致，默认是 `NeuraXmy/nightreign-overlay-helper`。
+3. 核对工作流变量 `GITEE_REPO` 指向历史镜像，默认是 `NeuraXmy/nightreign-overlay-helper`。
 4. 历史版本可通过 **Sync Release to Gitee** 补齐日志与附件。自 v1.0.7 起已停用 Gitee 自动同步。
 
-同步包含更新日志和程序；超过 50 MiB 的程序 ZIP 自动分卷上传并附 SHA-256 清单。Gitee 不上传源码 ZIP，正文链接至 GitHub 的同版本源码附件，不同步源码提交。凭据权限、配额检查、失败重试和客户端行为详见 [Gitee Release 镜像配置](gitee-sync.md)。
+同步包含更新日志和程序；超过 50 MiB 的程序 ZIP 自动分卷上传并附 SHA-256 清单。Gitee 不上传源码 ZIP，正文链接至 GitHub 的同版本源码附件，不同步源码提交。凭据权限、配额检查、失败重试详见 [Gitee Release 镜像配置](gitee-sync.md)。
 
 ## 发布前验证
 

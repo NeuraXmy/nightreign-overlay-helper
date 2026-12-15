@@ -30,7 +30,7 @@ def test_version_comparison(tag, current, expected):
     assert updates.is_newer(tag, current) is expected
 
 
-@pytest.mark.parametrize("failed", ["github", "gitee", "cnb", None])
+@pytest.mark.parametrize("failed", ["github", "cnb", None])
 def test_all_sources_are_probed_and_github_is_preferred(monkeypatch, failed):
     seen = set()
 
@@ -42,24 +42,23 @@ def test_all_sources_are_probed_and_github_is_preferred(monkeypatch, failed):
 
     monkeypatch.setattr(updates, "fetch_releases", fetch)
     result = updates.check_releases()
-    assert seen == {"github", "gitee", "cnb"}
-    assert result[0].source == ("gitee" if failed == "github" else "github")
+    assert seen == {"github", "cnb"}
+    assert result[0].source == ("cnb" if failed == "github" else "github")
 
 
 @pytest.mark.parametrize(
-    ("github_tag", "gitee_tag", "expected"),
+    ("github_tag", "cnb_tag", "expected"),
     [
-        ("v1.0.1", "v1.0.2", "gitee"),
+        ("v1.0.1", "v1.0.2", "cnb"),
         ("v1.0.3", "v1.0.2", "github"),
         ("v1.0.2", "v1.0.2", "github"),
-        ("v1.9.0", "v1.10.0", "gitee"),
+        ("v1.9.0", "v1.10.0", "cnb"),
     ],
 )
-def test_newest_mirror_is_selected(monkeypatch, github_tag, gitee_tag, expected):
+def test_newest_mirror_is_selected(monkeypatch, github_tag, cnb_tag, expected):
     histories = {
         "github": [release(github_tag, "github"), release("v1.0.1", "github")],
-        "gitee": [release(gitee_tag, "gitee"), release("v1.0.1", "gitee")],
-        "cnb": [release("v1.0.1", "cnb")],
+        "cnb": [release(cnb_tag, "cnb"), release("v1.0.1", "cnb")],
     }
     monkeypatch.setattr(updates, "fetch_releases", lambda source, deadline: histories[source])
     assert updates.check_releases() == histories[expected]
@@ -73,7 +72,7 @@ def test_stalled_mirror_does_not_exceed_shared_deadline(monkeypatch):
 
     monkeypatch.setattr(updates, "fetch_releases", fetch)
     start = time.monotonic()
-    assert updates.check_releases(timeout=0.03)[0].source == "gitee"
+    assert updates.check_releases(timeout=0.03)[0].source == "cnb"
     assert time.monotonic() - start < 0.15
 
 
@@ -89,48 +88,18 @@ class Response(io.BytesIO):
         self.headers = {}
 
 
-@pytest.mark.parametrize("source", ["github", "gitee"])
-def test_filter_and_sort_releases(monkeypatch, source):
+def test_filter_and_sort_releases(monkeypatch):
     items = [
         {"tag_name": tag, "body": tag}
         for tag in ["v1.0.0", "v1.0.1", "v1.10.0", "v1.2.0", "v2.0.0rc1", "v1.0.5-dev1", "legacy"]
     ]
     items.extend([{"tag_name": "v3.0.0", "prerelease": True}, {"tag_name": "v4.0.0", "draft": True}])
     monkeypatch.setattr(updates, "urlopen", lambda *a, **k: Response(json.dumps(items).encode()))
-    if source == "gitee":
-        items[2]["assets"] = [
-            {
-                "name": "nightreign-overlay-helper-v1.10.0-windows-x64.zip",
-                "browser_download_url": "https://gitee.com/runtime.zip",
-            }
-        ]
-    assert [r.tag for r in updates.fetch_releases(source, time.monotonic() + 10)] == [
+    assert [r.tag for r in updates.fetch_releases("github", time.monotonic() + 10)] == [
         "v1.10.0",
         "v1.2.0",
         "v1.0.1",
     ]
-
-
-def test_gitee_uses_attachment_endpoint(monkeypatch):
-    responses = [
-        [{"id": 12, "tag_name": "v1.2.0", "assets": []}],
-        [
-            {
-                "name": "nightreign-overlay-helper-v1.2.0-windows-x64.zip",
-                "browser_download_url": "https://gitee.com/runtime.zip",
-            }
-        ],
-    ]
-    urls = []
-
-    def get(request, **kwargs):
-        urls.append(request.full_url)
-        return Response(json.dumps(responses.pop(0)).encode())
-
-    monkeypatch.setattr(updates, "urlopen", get)
-    result = updates.fetch_releases("gitee", time.monotonic() + 10)
-    assert result[0].download_url == "https://gitee.com/runtime.zip"
-    assert "/releases/12/attach_files" in urls[-1]
 
 
 def test_incomplete_download_preserves_existing_file(monkeypatch, tmp_path: Path):
@@ -205,113 +174,21 @@ def test_mirror_errors_preserve_http_status_and_source(monkeypatch):
     with pytest.raises(ConnectionError) as error:
         updates.check_releases()
     assert "Github: HTTP Error 403" in str(error.value)
-    assert "Gitee: HTTP Error 404" in str(error.value)
+    assert "Cnb: HTTP Error 404" in str(error.value)
 
 
-@pytest.mark.parametrize("corruption", [None, "part", "full", "missing", "network"])
-def test_split_download_merges_verifies_and_preserves_existing_file(monkeypatch, tmp_path, corruption):
-    from scripts.sync_gitee_release import prepare_runtime
-
+def test_cancel_download_cleans_partial(monkeypatch, tmp_path):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("app.txt", "application" * 30)
-    filename = "runtime.zip"
-    original = tmp_path / filename
-    original.write_bytes(buffer.getvalue())
-    files = prepare_runtime(original, part_size=100)
-    payloads = {"https://gitee.com/" + path.name: path.read_bytes() for path in files}
-    urls = tuple((path.name, "https://gitee.com/" + path.name) for path in files[:-1])
-    manifest_url = "https://gitee.com/" + files[-1].name
-    if corruption == "part":
-        payloads[urls[0][1]] = b"x" * len(payloads[urls[0][1]])
-    elif corruption == "full":
-        manifest = json.loads(payloads[manifest_url])
-        manifest["sha256"] = "0" * 64
-        payloads[manifest_url] = json.dumps(manifest).encode()
-    elif corruption == "missing":
-        urls = urls[1:]
-
-    def get(request, **kwargs):
-        if corruption == "network" and request.full_url.endswith(".002"):
-            raise OSError("connection lost")
-        return Response(payloads[request.full_url])
-
-    monkeypatch.setattr(updates, "urlopen", get)
-    candidate = updates.Release(
-        "v1.0.1", "notes", "gitee", manifest_url, filename, split_manifest=True, attachments=urls
-    )
-    destination = tmp_path / "download.zip"
-    destination.write_bytes(b"existing")
-    if corruption:
-        with pytest.raises((ValueError, OSError)):
-            updates.download_release(candidate, destination)
-        assert destination.read_bytes() == b"existing"
-    else:
-        progress = []
-        assert (
-            updates.download_release(
-                candidate, destination, lambda done, total: progress.append((done, total))
-            )
-            == destination
-        )
-        assert destination.read_bytes() == buffer.getvalue()
-        size = len(buffer.getvalue())
-        assert progress[0] == (0, size)
-        assert progress[-1] == (size, size)
-        assert len(progress) == len(files)
-        assert all(total == size for _, total in progress)
-        assert [done for done, _ in progress] == sorted(done for done, _ in progress)
-    assert not destination.with_name(destination.name + ".part").exists()
-
-
-def test_gitee_detects_split_manifest_without_extra_metadata_request(monkeypatch):
-    responses = [
-        [{"id": 12, "tag_name": "v1.2.0", "assets": []}],
-        [
-            {
-                "name": "nightreign-overlay-helper-v1.2.0-windows-x64.zip.manifest.json",
-                "browser_download_url": "https://gitee.com/manifest.json",
-            },
-            {
-                "name": "nightreign-overlay-helper-v1.2.0-windows-x64.zip.001",
-                "browser_download_url": "https://gitee.com/runtime.zip.001",
-            },
-        ],
-    ]
-    monkeypatch.setattr(updates, "urlopen", lambda *a, **k: Response(json.dumps(responses.pop(0)).encode()))
-    result = updates.fetch_releases("gitee", time.monotonic() + 10)[0]
-    assert result.split_manifest
-    assert result.download_url == "https://gitee.com/manifest.json"
-    assert len(result.attachments) == 2
-
-
-@pytest.mark.parametrize("split", [False, True])
-def test_cancel_download_cleans_partial_and_stops_next_request(monkeypatch, tmp_path, split):
-    from scripts.sync_gitee_release import prepare_runtime
-
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("app.txt", "application" * 30)
-    original = tmp_path / "runtime.zip"
-    original.write_bytes(buffer.getvalue())
-    files = prepare_runtime(original, part_size=100) if split else [original]
-    payloads = {"https://example.com/" + p.name: p.read_bytes() for p in files}
     requested = []
 
     def get(request, **kwargs):
         requested.append(request.full_url)
-        return Response(payloads[request.full_url])
+        return Response(buffer.getvalue())
 
     monkeypatch.setattr(updates, "urlopen", get)
-    candidate = updates.Release(
-        "v1.0.2",
-        "notes",
-        "gitee",
-        "https://example.com/" + files[-1].name,
-        "runtime.zip",
-        split_manifest=split,
-        attachments=tuple((p.name, "https://example.com/" + p.name) for p in files[:-1]),
-    )
+    candidate = release()
     destination = tmp_path / "download.zip"
     destination.write_bytes(b"existing")
     cancellation = updates.DownloadCancellation()
@@ -324,7 +201,7 @@ def test_cancel_download_cleans_partial_and_stops_next_request(monkeypatch, tmp_
         updates.download_release(candidate, destination, progress, cancellation)
     assert destination.read_bytes() == b"existing"
     assert not destination.with_name(destination.name + ".part").exists()
-    assert len(requested) == (2 if split else 1)
+    assert requested == [candidate.download_url]
 
 
 def test_cancellation_interrupts_blocked_network_read(monkeypatch):
