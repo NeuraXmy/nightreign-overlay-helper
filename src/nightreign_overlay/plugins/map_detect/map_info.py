@@ -39,16 +39,23 @@ class ConstructCategories:
     bosses: set[int]
     castles: set[int]
     boss_icons: dict[int, str]
+    optional_icon_types: frozenset[int] = frozenset()
 
     @classmethod
-    def load(cls, path: str) -> ConstructCategories:
+    def load(cls, path: str, missing_icons_path: str | None = None) -> ConstructCategories:
         with open(path, encoding="utf-8", newline="") as stream:
             rows = {int(row["type"]): row for row in csv.DictReader(stream)}
+        optional_icon_keys: set[int] = set()
+        if missing_icons_path is not None:
+            with open(missing_icons_path, encoding="utf-8", newline="") as stream:
+                optional_icon_keys = {int(row["poi"]) for row in csv.DictReader(stream)}
+        pois = {ctype: int(row["poi"]) for ctype, row in rows.items() if row["poi"]}
         return cls(
-            pois={ctype: int(row["poi"]) for ctype, row in rows.items() if row["poi"]},
+            pois=pois,
             bosses={ctype for ctype, row in rows.items() if row["boss"] == "1"},
             castles={ctype for ctype, row in rows.items() if row["castle"] == "1"},
             boss_icons={ctype: row["icon"] for ctype, row in rows.items() if row["icon"]},
+            optional_icon_types=frozenset(ctype for ctype, key in pois.items() if key in optional_icon_keys),
         )
 
 
@@ -274,12 +281,15 @@ def load_map_info(
                 all_poi_construct_type.setdefault((es, nightlord), set()).add(construct.type)
                 possible_poi_types.setdefault((es, nightlord, construct.pos), set()).add(construct.type)
 
-    # 对某个poi位置，判断该位置是否在一个地图中没有建筑，加入0表示无建筑
+    # Include the blank class if any pattern can show this position without an icon.
+    optional_icon_types = categories.optional_icon_types if categories else frozenset()
     for es, nightlord, pos in possible_poi_types:
         all_poi_construct_type[(es, nightlord)].add(0)
         if any(
             not any(
-                c.type in all_poi_construct_ctypes and not (categories and es == 4 and c.is_underground)
+                c.type in all_poi_construct_ctypes
+                and c.type not in optional_icon_types
+                and not (categories and es == 4 and c.is_underground)
                 for c in pattern.constructions_at(pos)
             )
             for pattern in pools[(es, nightlord)]

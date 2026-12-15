@@ -293,7 +293,10 @@ def load_default_map_info(language: str = "zh_CN", game_version: str = VANILLA) 
     """Bundled map CSVs with display names in ``language``."""
     directory = version_data_dir(game_version)
     categories = (
-        ConstructCategories.load(get_data_path(f"{directory}/construct_categories.csv"))
+        ConstructCategories.load(
+            get_data_path(f"{directory}/construct_categories.csv"),
+            get_data_path(f"{directory}/missing_poi_icons.csv"),
+        )
         if game_version == MMV_2_19
         else None
     )
@@ -310,6 +313,19 @@ def load_default_map_info(language: str = "zh_CN", game_version: str = VANILLA) 
 
 def poi_key_for(info: MapInfo, ctype: int) -> int | None:
     return info.categories.pois.get(ctype) if info.categories else get_poi_key(ctype)
+
+
+def _poi_match_penalty(
+    same_base: bool, subicon: Attribute | Condition | None, expected_subicon: Attribute | Condition | None
+) -> tuple[int, int]:
+    """Return error and negative score for comparison in map ranking order."""
+    if not same_base:
+        return (3, -1) if subicon == expected_subicon else (10, 0)
+    if subicon == expected_subicon:
+        return 0, -10
+    if subicon or expected_subicon:
+        return 10, 0
+    return 1, -3
 
 
 def poi_subicon_for(info: MapInfo | None, ctype: int) -> Attribute | Condition | None:
@@ -879,6 +895,8 @@ class MapDetector:
 
         # 匹配地图模式
         empty_construction = Construct(type=0, pos=0, is_display=False)
+        categories = self.info.categories
+        optional_icon_types = categories.optional_icon_types if categories else frozenset()
         results: list[MapPatternMatchResult] = []
         for pattern in self.info.patterns:
             if pattern.earth_shifting != earth_shifting:
@@ -889,13 +907,25 @@ class MapDetector:
             for pos, ctype in poi_result.items():
                 subicon = poi_subicon_for(self.info, ctype)
                 expect_ctype = pattern.pos_constructions.get(pos, empty_construction).type
-                if self.info.categories:
+                if categories:
                     expected = [
                         c.type
                         for c in pattern.constructions_at(pos)
                         if c.type in self.all_poi_images and not (earth_shifting == 4 and c.is_underground)
                     ]
                     actual_key = poi_key_for(self.info, ctype)
+                    if expected and optional_icon_types.issuperset(expected):
+                        point_error, negative_score = min(
+                            _poi_match_penalty(
+                                poi_key_for(self.info, candidate) == actual_key,
+                                subicon,
+                                poi_subicon_for(self.info, candidate),
+                            )
+                            for candidate in (0, *expected)
+                        )
+                        error += point_error
+                        score -= negative_score
+                        continue
                     expect_ctype = max(
                         expected,
                         default=0,
@@ -914,23 +944,9 @@ class MapDetector:
                     if self.info.categories
                     else has_same_base_icon(ctype, expect_ctype)
                 )
-                if not same_base:  # 建筑类型不符合
-                    if subicon == expect_subicon:
-                        score += 1  # 子图标符合
-                        error += 3
-                    else:
-                        score += 0
-                        error += 10
-                else:
-                    if subicon == expect_subicon:
-                        score += 10  # 完全符合
-                        error += 0
-                    elif subicon or expect_subicon:
-                        score += 0  # 一个有子图标一个没有
-                        error += 10
-                    else:
-                        score += 3  # 子图标不符合
-                        error += 1
+                point_error, negative_score = _poi_match_penalty(same_base, subicon, expect_subicon)
+                error += point_error
+                score -= negative_score
 
             # log.info(f"pattern {pattern.id} match score: {score} error: {error}")
             results.append(
