@@ -64,9 +64,9 @@ id,name
 46543,Decaying Rancor Dragon
 46544,Fire Demon
 46551,Leonine Misbegotten
-46552,Erdtree Burial Watchdog
-46553,Erdtree Burial Watchdog
-46554,Erdtree Burial Watchdog
+46552,Erdtree Burial Watchdog (Staff)
+46553,Erdtree Burial Watchdog (Fire)
+46554,Erdtree Burial Watchdog (Lightning)
 46561,Bell Bearing Hunter
 46562,Valiant Gargoyle
 46563,Outland Commander
@@ -92,9 +92,9 @@ id,name
 46632,White Runebear
 46633,Night's Cavalry
 46641,Ancestor Spirit
-46642,Divine Beast Warrior
-46643,Divine Beast Warrior
-46644,Divine Beast Warrior
+46642,Divine Beast Warrior (Lightning)
+46643,Divine Beast Warrior (Wind)
+46644,Divine Beast Warrior (Ice)
 46651,Ancient Hero of Zamor
 46652,Cleanrot Knight
 46653,Skeletal Gladiator
@@ -148,9 +148,9 @@ id,name
 46863,Inquisitor
 46864,Skeletal Gladiator
 46871,Bell Bearing Hunter
-46872,Erdtree Burial Watchdog
-46873,Erdtree Burial Watchdog
-46874,Erdtree Burial Watchdog
+46872,Erdtree Burial Watchdog (Lightning)
+46873,Erdtree Burial Watchdog (Staff)
+46874,Erdtree Burial Watchdog (Fire)
 46881,Royal Revenant
 46882,Black Knight
 46883,Black Knight
@@ -179,7 +179,7 @@ id,name
 49425,Sanguine Noble Fort
 49426,Beastman Fort
 49427,Misbegotten Fort
-49428,Watchdog Fort
+49428,Gargoyle Fort
 49431,Crucible Fort
 49432,Nox Fort
 49433,Horned Warrior Fort
