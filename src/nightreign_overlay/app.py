@@ -39,7 +39,13 @@ from nightreign_overlay.ui.theme import app_icon, apply_theme
 from nightreign_overlay.ui.tray import TrayIcon
 
 log = get_logger(__name__)
+# Two-stage OpenCV thread cap:
+# 1. Startup ceiling (applied in run() before AppConfig exists) keeps initial pools bounded.
 _OPENCV_THREAD_LIMIT = 8
+# 2. Gameplay ceiling (applied in Application.__init__ once cpu_scheduling is known, before
+#    any plugin spawns workers) prevents OpenCV from thrashing L3 cache or starving the game.
+_OPENCV_THREAD_LIMIT_DEFAULT = 4
+_OPENCV_THREAD_LIMIT_EFFICIENCY = 2
 
 
 def resolve_language(setting: str) -> str:
@@ -69,6 +75,8 @@ class Application(QObject):
             if self.backend.supports_cpu_scheduling
             else None
         )
+        # Apply the gameplay-tuned OpenCV thread cap before any plugins or worker threads start.
+        _configure_opencv_threads(_opencv_thread_cap(efficiency_only))
 
         self._init_translations()
         apply_theme(self.config)
@@ -273,16 +281,22 @@ class Application(QObject):
         self.config.tray_hint_shown.set(True)
 
 
-def _configure_opencv_threads() -> None:
+def _opencv_thread_cap(efficiency_only: bool) -> int:
+    """Return the runtime OpenCV thread limit for the active CPU scheduling mode."""
+    return _OPENCV_THREAD_LIMIT_EFFICIENCY if efficiency_only else _OPENCV_THREAD_LIMIT_DEFAULT
+
+
+def _configure_opencv_threads(limit: int = _OPENCV_THREAD_LIMIT) -> None:
+    """Clamp OpenCV's global thread pool without ever increasing initial parallelism."""
     # This is process-wide, not safe to change while capture/detection workers are running.
     default = cv2.getNumThreads()
-    if default > _OPENCV_THREAD_LIMIT:
-        cv2.setNumThreads(_OPENCV_THREAD_LIMIT)
+    if default > limit:
+        cv2.setNumThreads(limit)
     log.info(
         "OpenCV parallel threads: %d (initial: %d, cap: %d)",
         cv2.getNumThreads(),
         default,
-        _OPENCV_THREAD_LIMIT,
+        limit,
     )
 
 

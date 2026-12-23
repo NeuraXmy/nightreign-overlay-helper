@@ -45,3 +45,16 @@ def test_primary_instance_caps_opencv_before_constructing_plugins(monkeypatch):
     monkeypatch.setattr(app, "Application", construct)
     assert app.run(["helper.exe"], parse_args([])) == 0
     assert calls == ["cap", "construct", "start"]
+
+
+@pytest.mark.parametrize(
+    "efficiency_only,expected_cap",
+    [(True, 2), (False, 4)],
+)
+def test_opencv_runtime_cap_matches_cpu_scheduling_mode(monkeypatch, efficiency_only, expected_cap):
+    assert app._opencv_thread_cap(efficiency_only) == expected_cap
+    cv = Mock()
+    cv.getNumThreads.side_effect = [8, expected_cap]
+    monkeypatch.setattr(app, "cv2", cv)
+    app._configure_opencv_threads(expected_cap)
+    cv.setNumThreads.assert_called_once_with(expected_cap)
