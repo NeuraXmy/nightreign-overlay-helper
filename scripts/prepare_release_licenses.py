@@ -18,12 +18,15 @@ from urllib.parse import quote, urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPENDENCIES = {
+    "pykakasi": "pykakasi-COPYING.txt",
+    "pypinyin": "pypinyin-LICENSE.txt",
     "pyqt6": "PyQt6-LICENSE.txt",
     "pyqt6-fluent-widgets": "PyQt6-Fluent-Widgets-LICENSE.txt",
 }
 LEGAL_FILES = (
     "AGPL-3.0.txt",
     *DEPENDENCIES.values(),
+    "pykakasi-AUTHORS.txt",
     "MaaWin32Screencap-LICENSE.txt",
     "THIRD-PARTY-NOTICES.md",
     "source-origins.json",
@@ -125,7 +128,8 @@ def prepare(root: Path, bundle: Path) -> None:
         installed = distribution(name)
         if installed.version != packages[name]["version"]:
             raise ValueError(f"Installed {name} does not match uv.lock")
-        license_file = next(entry for entry in installed.files or () if str(entry).endswith("/LICENSE"))
+        license_name = {"pykakasi": "COPYING", "pypinyin": "LICENSE.txt"}.get(name, "LICENSE")
+        license_file = next(entry for entry in installed.files or () if entry.name == license_name)
         actual = installed.locate_file(license_file).read_text(encoding="utf-8").split()
         if actual != (legal / filename).read_text(encoding="utf-8").split():
             raise ValueError(f"Review and update the bundled license for {name}")

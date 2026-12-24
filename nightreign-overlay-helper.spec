@@ -22,6 +22,7 @@ a = Analysis(
     datas=[
         *collect_data_files("nightreign_overlay", excludes=["**/*.dll"]),
         *collect_data_files("qfluentwidgets"),
+        *collect_data_files("pykakasi"),
         (str(project_root / "LICENSE"), "."),
         (str(project_root / "README.md"), "."),
     ],

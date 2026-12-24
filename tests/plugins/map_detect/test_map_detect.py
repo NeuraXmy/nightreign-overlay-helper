@@ -1210,7 +1210,8 @@ def test_manual_boss_castle_geometry_name_menu_and_selection(maps, monkeypatch):
         menu = manual._popup
         values = catalog.named_options(0, None, {}, point)
         assert [action.text() for action in menu.actions()] == [
-            catalog.info.get_name(value) if value else manual._tr("manual_filter.empty") for value in values
+            catalog.named_option_label(point, value) if value else manual._tr("manual_filter.empty")
+            for value in values
         ]
         menu.actions()[0].trigger()
         assert selected[-1] == [point, PoiChoice(values[0], None)]
@@ -1320,6 +1321,8 @@ def test_keep_game_focus_uses_child_panels_and_can_be_switched_off(maps, monkeyp
     point = next(p for p in manual.catalog.named_positions(0) if p.kind == "boss")
     manual.named_buttons[point].click()
     assert manual._popup is not None and manual._popup.window() is manual
+    panel_texts = [button.text() for button in manual._popup.widget().findChildren(QPushButton)]
+    assert any(text[1:4] == " - " for text in panel_texts)
     plugin.config.keep_game_focus.set(False)
     assert manual._popup is None and not combo.inline
     manual.named_buttons[point].click()

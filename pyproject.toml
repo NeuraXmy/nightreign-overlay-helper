@@ -18,6 +18,8 @@ dependencies = [
     "pygame>=2.6",
     "pynput>=1.7",
     "pyyaml>=6",
+    "pypinyin>=0.56,<1",
+    "pykakasi>=2.3,<3",
 ]
 
 [project.scripts]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from nightreign_overlay.plugins.map_detect import boss_names
 from nightreign_overlay.plugins.map_detect.manual_catalog import (
     UNSET,
     ManualFilterCatalog,
@@ -98,7 +99,7 @@ def test_named_points_follow_drawn_boss_and_castle_rules_and_filter_exact_types(
         assert sum(point.kind == "castle" for point in points) <= 1
         for point in points:
             values = catalog.named_options(earth, None, {}, point)
-            assert values == sorted(values, key=lambda value: (catalog.info.get_name(value) or "", value))
+            assert 0 not in values or values[0] == 0
             for value in values:
                 matches = catalog.candidates(earth, None, {point: PoiChoice(value, None)})
                 assert {p.id for p in matches} == {p.id for p in pool if catalog.value(p, point)[0] == value}
@@ -126,3 +127,28 @@ def test_named_and_poi_constraints_combine_without_inference_becoming_explicit()
     inferred = catalog.inferred([pattern], catalog.filter_positions(earth, nightlord), {})
     assert point in inferred
     assert catalog.value(pattern, point)[0] == inferred[point].base
+
+
+def test_boss_options_use_localized_cached_keys_and_labels(monkeypatch):
+    calls = []
+    original = boss_names._boss_reading
+
+    def read(language, name):
+        calls.append((language, name))
+        return original(language, name)
+
+    monkeypatch.setattr(boss_names, "_boss_reading", read)
+    option = boss_names.boss_name_option
+    option.cache_clear()
+    try:
+        assert option("zh_CN", "腐败树灵")[1] == "F - 腐败树灵"
+        assert option("zh_CN", "腐败树灵")[1] == "F - 腐败树灵"
+        assert option("zh_TW", "腐敗樹靈")[1] == "F - 腐敗樹靈"
+        assert option("zh_CN", "调香师群")[1] == "T - 调香师群"
+        assert option("zh_CN", "飞龙")[0] < option("zh_CN", "腐败树灵")[0]
+        assert option("ja_JP", "赤狼")[0] < option("ja_JP", "黒騎士")[0]
+        assert option("ja_JP", "黒騎士")[0] < option("ja_JP", "坩堝の騎士·槍")[0]
+        assert option("en_US", "Black Knight")[0] < option("en_US", "blacksmith")[0]
+        assert calls.count(("zh_CN", "腐败树灵")) == 1
+    finally:
+        option.cache_clear()

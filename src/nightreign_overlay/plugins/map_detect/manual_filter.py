@@ -475,6 +475,10 @@ class ManualFilterOverlay(OverlayWindow):
         choices = self.catalog.named_options(
             self.earth_shifting, self.nightlord, self.explicit_choices, point
         )
+        empty = self._tr("manual_filter.empty")
+        labels = {
+            ctype: self.catalog.named_option_label(point, ctype) if ctype else empty for ctype in choices
+        }
         if self._keep_game_focus:
             current = self._display_choice(point)
             selected = choices.index(current.base) if current and current.base in choices else -1
@@ -482,9 +486,7 @@ class ManualFilterOverlay(OverlayWindow):
                 self.named_buttons[point],
                 [
                     (
-                        (self.catalog.info.get_name(ctype) or str(ctype))
-                        if ctype
-                        else self._tr("manual_filter.empty"),
+                        labels[ctype],
                         None,
                         lambda value=ctype: self.poiChoiceChanged.emit(point, PoiChoice(value, None)),
                     )
@@ -503,8 +505,7 @@ class ManualFilterOverlay(OverlayWindow):
             "QMenu::item:selected { background: #54728e; }"
         )
         for ctype in choices:
-            name = self.catalog.info.get_name(ctype) if ctype else self._tr("manual_filter.empty")
-            action = menu.addAction(name or str(ctype))
+            action = menu.addAction(labels[ctype])
             action.triggered.connect(
                 lambda _checked=False, value=ctype: self._popup_choice(
                     lambda: self.poiChoiceChanged.emit(point, PoiChoice(value, None))

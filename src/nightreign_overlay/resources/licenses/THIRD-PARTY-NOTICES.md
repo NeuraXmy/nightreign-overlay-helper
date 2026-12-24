@@ -70,6 +70,13 @@ continue to apply to those components.
   are in `third-party/THIRD-PARTY-NOTICES.txt`. Their complete MIT licenses are
   in `third-party/licenses/`, including `SteamP2PInfo-LICENSE.txt`.
 
+## Boss name readings
+
+- pypinyin is used under the MIT License. See `pypinyin-LICENSE.txt`.
+- pykakasi is used under GPL-3.0-or-later. See `pykakasi-COPYING.txt` and
+  `pykakasi-AUTHORS.txt` for the library and dictionary attributions.
+- The source attachment includes both locked upstream source distributions.
+
 ## Source and redistribution
 
 See `SOURCE.md` for source locations and build instructions. GPLv3 and AGPLv3

@@ -9,6 +9,7 @@ from enum import Enum
 
 from PIL import Image
 
+from nightreign_overlay.plugins.map_detect.boss_names import boss_name_option
 from nightreign_overlay.plugins.map_detect.detector import (
     SUBICON_IMAGES,
     Attribute,
@@ -59,8 +60,11 @@ class ManualFilterCatalog:
         info: MapInfo,
         all_poi_images: Mapping[int, Image.Image],
         poi_cate_info: Mapping[int, PoiCategoryInfo],
+        *,
+        language: str = "zh_CN",
     ) -> None:
         self.info = info
+        self.language = language
         self.poi_cate_info = poi_cate_info
         # Same rule as the detector's pattern scoring: non-POI constructions count as empty.
         self._poi_types = frozenset(all_poi_images)
@@ -76,7 +80,7 @@ class ManualFilterCatalog:
     def load(cls, language: str, game_version: str = VANILLA) -> ManualFilterCatalog:
         info = load_default_map_info(language, game_version)
         all_poi_images, poi_cate_info = build_poi_categories(info)
-        return cls(info, all_poi_images, poi_cate_info)
+        return cls(info, all_poi_images, poi_cate_info, language=language)
 
     # Values and choices -------------------------------------------------------------------------
 
@@ -166,7 +170,20 @@ class ManualFilterCatalog:
         point: NamedPoint,
     ) -> list[int]:
         values = self.base_options(earth_shifting, nightlord, explicit, point)
+        if point.kind == "boss":
+            return sorted(
+                values,
+                key=lambda value: (value != EMPTY, self._boss_name_option(value)[0], value),
+            )
         return sorted(values, key=lambda value: (self.info.get_name(value) or "", value))
+
+    def _boss_name_option(self, value: int) -> tuple[tuple[str, str], str]:
+        return boss_name_option(self.language, self.info.get_name(value) or str(value))
+
+    def named_option_label(self, point: NamedPoint, value: int) -> str:
+        if point.kind == "boss":
+            return self._boss_name_option(value)[1]
+        return self.info.get_name(value) or str(value)
 
     def candidates(
         self,
