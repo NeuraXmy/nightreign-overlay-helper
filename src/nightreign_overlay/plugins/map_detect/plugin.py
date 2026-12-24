@@ -31,7 +31,12 @@ from nightreign_overlay.plugins.map_detect.controls import MapControlsOverlay
 from nightreign_overlay.plugins.map_detect.detector import MapDetector, MapDetectParam, MapDetectResult
 from nightreign_overlay.plugins.map_detect.issue_reports import save_issue_report
 from nightreign_overlay.plugins.map_detect.localization import load_names
-from nightreign_overlay.plugins.map_detect.manual_catalog import ManualFilterCatalog, NamedPoint, PoiChoice
+from nightreign_overlay.plugins.map_detect.manual_catalog import (
+    EMPTY,
+    ManualFilterCatalog,
+    NamedPoint,
+    PoiChoice,
+)
 from nightreign_overlay.plugins.map_detect.manual_filter import ManualFilterOverlay
 from nightreign_overlay.plugins.map_detect.map_info import MapPattern, Position
 from nightreign_overlay.plugins.map_detect.overlay import MapInfoOverlay, MapOverlayState
@@ -96,6 +101,7 @@ class _Job:
     earth_shifting: int | None = None
     nightlord: int | None = None
     pattern_ids: tuple[int, ...] = ()
+    poi_positions: tuple[Position, ...] = ()
 
 
 class _RecognitionService(MapRecognitionApi):
@@ -181,6 +187,7 @@ class MapDetectPlugin(Plugin):
         self._manual_overlay.nightlordChanged.connect(self._on_manual_parameters_changed)
         self._manual_overlay.poiChoiceChanged.connect(self._on_manual_poi_choice)
         self._manual_overlay.autoRecognizeRequested.connect(self._request_manual_auto_recognition)
+        self._manual_overlay.visiblePoisRequested.connect(self._request_manual_auto_recognition)
         self._manual_overlay.applyRequested.connect(self._apply_manual_candidates)
         self._manual_overlay.mapIdSelected.connect(self._apply_manual_candidates)
         self.ctx.on_cleanup(self._manual_overlay.dispose)
@@ -443,7 +450,7 @@ class MapDetectPlugin(Plugin):
         if not self._manual_filtering or self._manual_overlay is None:
             return
         self._manual_revision += 1
-        self._manual_auto_in_flight = False
+        self._abort_manual_auto_recognition()
         if self._manual_entry_recognition:
             self._finish_manual_entry_recognition()
         self._manual_overlay.clear_poi_choices()
@@ -472,7 +479,7 @@ class MapDetectPlugin(Plugin):
             return
         if not candidates:
             self._manual_revision += 1
-            self._manual_auto_in_flight = False
+            self._abort_manual_auto_recognition()
             overlay.clear_poi_choices()
             overlay.refresh_positions()
             overlay.set_candidate_ids(
@@ -505,10 +512,11 @@ class MapDetectPlugin(Plugin):
         elif overlay.earth_shifting is not None and 0 < len(candidates) <= _MANUAL_APPLY_LIMIT:
             self._finish_manual_filter(candidates, overlay.nightlord)
 
-    def _request_manual_auto_recognition(self, pos: Position) -> None:
+    def _request_manual_auto_recognition(self, pos: Position | None = None) -> None:
         overlay = self._manual_overlay
         if (
             self._manual_auto_in_flight
+            or self._manual_entry_recognition
             or not self._active
             or not self._manual_filtering
             or overlay is None
@@ -519,17 +527,18 @@ class MapDetectPlugin(Plugin):
             return
         self._manual_auto_in_flight = True
         overlay.close_popup()
-        overlay.set_auto_recognizing(pos)
+        overlay.set_auto_recognizing(pos, all_visible=pos is None)
         overlay.set_capture_hidden(True)
         revision = self._manual_revision
         QTimer.singleShot(150, lambda: self._capture_manual_poi(pos, revision))
 
-    def _capture_manual_poi(self, pos: Position, revision: int) -> None:
+    def _capture_manual_poi(self, pos: Position | None, revision: int) -> None:
+        if revision != self._manual_revision:
+            return
         overlay = self._manual_overlay
         if (
             not self._active
             or not self._manual_filtering
-            or revision != self._manual_revision
             or overlay is None
             or not overlay.map_open
             or overlay.earth_shifting is None
@@ -549,7 +558,7 @@ class MapDetectPlugin(Plugin):
         )
 
     def _on_manual_frame(
-        self, frame: FrameCaptured | None, pos: Position, revision: int, current_region: QRect
+        self, frame: FrameCaptured | None, pos: Position | None, revision: int, current_region: QRect
     ) -> None:
         if revision != self._manual_revision:
             return
@@ -578,6 +587,14 @@ class MapDetectPlugin(Plugin):
             self._notify_map_failure("map_capture")
             self._abort_manual_auto_recognition()
             return
+        positions = ()
+        if pos is None:
+            catalog = self._manual_catalog
+            if catalog is not None:
+                positions = tuple(catalog.positions(overlay.earth_shifting, overlay.nightlord))
+            if not positions:
+                self._abort_manual_auto_recognition()
+                return
         self._submit(
             _Job(
                 self._generation,
@@ -590,6 +607,7 @@ class MapDetectPlugin(Plugin):
                 captured_at=frame.captured_at,
                 manual_revision=revision,
                 poi_position=pos,
+                poi_positions=positions,
                 earth_shifting=overlay.earth_shifting,
                 nightlord=overlay.nightlord,
             )
@@ -651,9 +669,12 @@ class MapDetectPlugin(Plugin):
             or job.manual_revision != self._manual_revision
             or overlay is None
             or catalog is None
-            or job.poi_position is None
+            or not overlay.map_open
         ):
             self._abort_manual_auto_recognition()
+            return
+        if job.poi_position is None:
+            self._complete_visible_pois(job, result, overlay, catalog)
             return
         ctype = (result.poi_types or {}).get(job.poi_position)
         if ctype is None:
@@ -663,7 +684,41 @@ class MapDetectPlugin(Plugin):
             return
         explicit = dict(overlay.explicit_choices)
         explicit[job.poi_position] = catalog.choice_from_ctype(ctype)
-        self._manual_auto_in_flight = False
+        self._abort_manual_auto_recognition()
+        overlay.set_filter_state(explicit, {})
+        self._rematch_manual_filter()
+
+    def _complete_visible_pois(
+        self, job: _Job, result: MapDetectResult, overlay: ManualFilterOverlay, catalog: ManualFilterCatalog
+    ) -> None:
+        self._abort_manual_auto_recognition()
+        explicit = dict(overlay.explicit_choices)
+        candidates = catalog.candidates(job.earth_shifting, job.nightlord, explicit)
+        scores = result.poi_scores or {}
+        # CNN returns confidence and the template matcher returns error.
+        cnn = job.settings.poi_algorithm == "cnn"
+        positions = sorted(
+            job.poi_positions,
+            key=lambda pos: ((-1 if cnn else 1) * scores[pos] if pos in scores else float("inf"), pos),
+        )
+        types = result.poi_types or {}
+        for pos in positions:
+            if len(candidates) <= 1:
+                break
+            if pos in explicit or not types.get(pos):
+                continue
+            choice = catalog.choice_from_ctype(types[pos])
+            if choice.base == EMPTY:
+                continue
+            matching = [
+                pattern
+                for pattern in candidates
+                if any(choice.accepts(value) for value in catalog.values(pattern, pos))
+            ]
+            if matching:
+                explicit[pos] = choice
+                candidates = matching
+
         overlay.set_filter_state(explicit, {})
         self._rematch_manual_filter()
 
@@ -795,7 +850,9 @@ class MapDetectPlugin(Plugin):
                     map_region=job.region,
                     img=image,
                     earth_shifting=job.earth_shifting,
-                    poi_positions=[job.poi_position],
+                    poi_positions=[job.poi_position]
+                    if job.poi_position is not None
+                    else list(job.poi_positions),
                     nightlord=job.nightlord,
                 )
             )
@@ -825,7 +882,9 @@ class MapDetectPlugin(Plugin):
         self._pending_job = None
         if job.generation != self._generation or self._overlay is None:
             return
-        if job.stage.startswith("entry_") and job.manual_revision != self._manual_revision:
+        if (
+            job.stage.startswith("entry_") or job.stage == "poi"
+        ) and job.manual_revision != self._manual_revision:
             return
         current_region = self.ctx.services.require(RegionApi).region(_REGION_KEY)
         if current_region is None or current_region.getRect() != job.region:
@@ -846,8 +905,7 @@ class MapDetectPlugin(Plugin):
             self._overlay.update_ui_state(MapOverlayState(map_pattern_matching=False))
             if job.stage == "poi" and self._manual_overlay is not None:
                 self._notify_map_failure("map_no_match")
-                self._manual_auto_in_flight = False
-                self._manual_overlay.set_auto_recognizing(None)
+                self._abort_manual_auto_recognition()
             if job.stage.startswith("entry_"):
                 if self._manual_overlay is not None:
                     self._manual_overlay.show_select_earth_shifting()

@@ -138,6 +138,7 @@ class ManualFilterOverlay(OverlayWindow):
     visibilityChanged = pyqtSignal(bool)
     poiChoiceChanged = pyqtSignal(object, object)
     autoRecognizeRequested = pyqtSignal(object)
+    visiblePoisRequested = pyqtSignal()
     applyRequested = pyqtSignal()
     mapIdSelected = pyqtSignal(int)
 
@@ -164,6 +165,7 @@ class ManualFilterOverlay(OverlayWindow):
         self.badge_buttons: dict[Position, QPushButton] = {}
         self._visible_positions: set[Position | NamedPoint] = set()
         self._recognizing_pos: Position | None = None
+        self._recognizing_visible_pois = False
         self._popup: QWidget | None = None
         self._popup_anchor: QWidget | None = None
 
@@ -211,11 +213,18 @@ class ManualFilterOverlay(OverlayWindow):
         row.addWidget(self.nightlord_combo)
         row.addStretch(1)
 
+        self.visible_pois_button = QPushButton(tr("manual_filter.recognize_visible_pois"), self)
+        self.visible_pois_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.visible_pois_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.visible_pois_button.setEnabled(False)
+        self.visible_pois_button.clicked.connect(self.visiblePoisRequested.emit)
+
         map_id_row = QHBoxLayout()
         map_id_row.setContentsMargins(0, 0, 0, 0)
         map_id_row.setSpacing(8)
         map_id_row.addWidget(QLabel(tr("manual_filter.or_select_directly"), self))
         map_id_row.addWidget(self.map_id_combo)
+        map_id_row.addWidget(self.visible_pois_button)
         map_id_row.addStretch(1)
 
         layout = QVBoxLayout(self)
@@ -240,6 +249,9 @@ class ManualFilterOverlay(OverlayWindow):
             " border-radius: 4px; padding: 3px 8px; font-weight: bold; }"
             "QPushButton:hover { background: rgba(72, 102, 129, 245); }"
             "QPushButton:pressed { background: #20344a; }"
+        )
+        self.visible_pois_button.setStyleSheet(
+            self.apply_button.styleSheet() + "QPushButton:disabled { color: #a9b3bc; border-color: #687f96; }"
         )
         self.apply_button.clicked.connect(lambda _checked=False: self.applyRequested.emit())
         self.apply_button.hide()
@@ -339,8 +351,16 @@ class ManualFilterOverlay(OverlayWindow):
             self._visible_positions = set(self.catalog.filter_positions(self.earth_shifting, self.nightlord))
         self._refresh_buttons()
 
-    def set_auto_recognizing(self, pos: Position | None) -> None:
+    def set_auto_recognizing(self, pos: Position | None, *, all_visible: bool = False) -> None:
         self._recognizing_pos = pos
+        self._recognizing_visible_pois = all_visible
+        self.visible_pois_button.setText(
+            self._tr(
+                "manual_filter.recognizing_visible_pois"
+                if all_visible
+                else "manual_filter.recognize_visible_pois"
+            )
+        )
         self._refresh_buttons()
 
     def show_select_earth_shifting(self) -> None:
@@ -701,6 +721,11 @@ class ManualFilterOverlay(OverlayWindow):
         return self.inferred_choices.get(pos, self.explicit_choices.get(pos))
 
     def _refresh_buttons(self) -> None:
+        self.visible_pois_button.setEnabled(
+            self.earth_shifting is not None
+            and self._recognizing_pos is None
+            and not self._recognizing_visible_pois
+        )
         if self.catalog is None:
             return
         for pos, button in self.position_buttons.items():
@@ -749,6 +774,7 @@ class ManualFilterOverlay(OverlayWindow):
             name = self.catalog.info.get_name(choice.base) if choice and choice.base else ""
             button.setToolTip(name or "")
             button.raise_()
+        self.visible_pois_button.raise_()
         self.status_label.raise_()
         self.filter_hint.raise_()
         self.apply_button.raise_()
@@ -761,6 +787,8 @@ class ManualFilterOverlay(OverlayWindow):
         for label in self.findChildren(QLabel):
             label.setFont(font)
         self.apply_button.setFont(font)
+        self.visible_pois_button.setFont(font)
+        self.visible_pois_button.setFixedHeight(height)
         for combo in (self.earth_shifting_combo, self.nightlord_combo):
             combo.setFont(font)
             content_width = max(

@@ -20,6 +20,8 @@ manual_filter:
   filter_hint: ＋ボタンを押し、実際の拠点タイプとボスを指定して絞り込んでください。
   all_nightlords: すべて
   auto_recognize: 自動認識
+  recognize_visible_pois: 表示中の拠点を認識
+  recognizing_visible_pois: 拠点を認識中…
   empty: なし
   select_earth_shifting: 地変を選択してください
   recognizing_entry: 地変と夜の王を認識中…

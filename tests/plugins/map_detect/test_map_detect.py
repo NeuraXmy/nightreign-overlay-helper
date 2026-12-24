@@ -757,6 +757,93 @@ def test_manual_single_poi_auto_recognition_submits_and_applies_choice(maps, mon
     assert not plugin._manual_auto_in_flight
 
 
+@pytest.mark.parametrize("unique", [False, True])
+def test_detect_visible_pois_skips_empty_and_conflicts_and_applies_unique_map(maps, monkeypatch, unique):
+    plugin, fakes, submitted = _ready(maps, monkeypatch)
+    plugin._toggle_manual_filter()
+    manual = plugin._manual_overlay
+    catalog = plugin._manual_catalog
+    assert not manual.visible_pois_button.isEnabled()
+    manual.earth_shifting_combo.setCurrentIndex(0)
+    manual.set_map_region(QRect(0, 0, 750, 750))
+    process_events()
+    assert manual.visible_pois_button.geometry().left() > manual.map_id_combo.geometry().right()
+    assert manual.visible_pois_button.text() == "识别可见据点"
+
+    patterns = catalog.candidates(0, None, {})[:3]
+    positions = catalog.positions(0, None)
+    manual_pos, empty, first, conflict, last = positions[:5]
+    ctypes = [
+        ctype
+        for possible in catalog.info.possible_poi_types.values()
+        for ctype in possible
+        if catalog.choice_from_ctype(ctype).base
+    ]
+    first_type = min(ctypes)
+    first_choice = catalog.choice_from_ctype(first_type)
+    other_type = min(ctype for ctype in ctypes if catalog.choice_from_ctype(ctype) != first_choice)
+    other_choice = catalog.choice_from_ctype(other_type)
+    mocked_values = {
+        manual_pos: [other_choice] * 3,
+        empty: [first_choice] * 3,
+        first: [first_choice, first_choice, other_choice],
+        conflict: [other_choice, other_choice, first_choice],
+        last: [first_choice, other_choice, other_choice],
+    }
+    original_values = catalog.values
+
+    def values(pattern, pos):
+        if pos in mocked_values:
+            choice = mocked_values[pos][patterns.index(pattern)]
+            return ((choice.base, choice.subicon),)
+        return original_values(pattern, pos)
+
+    monkeypatch.setattr(catalog, "_pool", lambda *_: patterns)
+    monkeypatch.setattr(catalog, "values", values)
+    manual.set_filter_state({manual_pos: other_choice}, {})
+    fakes.capture.frame = FrameCaptured(solid_image(100, 100, (20, 30, 40)), 1.0)
+    monkeypatch.setattr(module.QTimer, "singleShot", lambda _delay, callback: callback())
+
+    manual.visible_pois_button.click()
+    assert fakes.capture.captures == 1
+    assert not manual.visible_pois_button.isEnabled() and not manual._capture_hidden
+    job = submitted[-1]
+    assert job.stage == "poi" and job.poi_position is None and job.poi_positions == tuple(positions)
+    types = {manual_pos: first_type, empty: 0, first: first_type, conflict: first_type}
+    if unique:
+        types[last] = first_type
+    scores = {point: 1.0 - index / 10 for index, point in enumerate(types)}
+
+    _finish(plugin, job, MapDetectResult(poi_types=types, poi_scores=scores))
+    expected = {manual_pos: other_choice, first: first_choice}
+    if unique:
+        expected[last] = first_choice
+        assert not plugin._manual_filtering
+        assert submitted[-1].stage == "draw"
+        assert submitted[-1].pattern_ids == (patterns[0].id,)
+    else:
+        assert plugin._manual_filtering and manual.visible_pois_button.isEnabled()
+        assert manual.map_id_combo.count() == 2
+    assert manual.explicit_choices == expected
+
+
+def test_detect_visible_pois_discards_result_after_changing_terrain(maps, monkeypatch):
+    plugin, fakes, submitted = _ready(maps, monkeypatch)
+    plugin._toggle_manual_filter()
+    manual = plugin._manual_overlay
+    manual.earth_shifting_combo.setCurrentIndex(0)
+    fakes.capture.frame = FrameCaptured(solid_image(100, 100, (20, 30, 40)), 1.0)
+    monkeypatch.setattr(module.QTimer, "singleShot", lambda _delay, callback: callback())
+
+    manual.visible_pois_button.click()
+    job = submitted[-1]
+    manual.earth_shifting_combo.setCurrentIndex(1)
+    assert manual.visible_pois_button.isEnabled() and not manual._capture_hidden
+    _finish(plugin, job, MapDetectResult(poi_types={job.poi_positions[0]: 511}))
+    assert manual.earth_shifting == 1 and not manual.explicit_choices
+    assert plugin._manual_filtering
+
+
 def test_controls_follow_geometry_scale_fade_and_hidden_state(maps, monkeypatch):
     plugin, _, _ = _ready(maps, monkeypatch)
     overlay, controls = plugin._overlay, plugin._controls

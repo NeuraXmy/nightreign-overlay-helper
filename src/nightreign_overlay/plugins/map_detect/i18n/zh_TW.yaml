@@ -20,6 +20,8 @@ manual_filter:
   filter_hint: 點擊+號按鈕並填入實際的據點類型與Boss以進行篩選
   all_nightlords: 全部
   auto_recognize: 自動辨識
+  recognize_visible_pois: 辨識可見據點
+  recognizing_visible_pois: 正在辨識據點…
   empty: 空
   select_earth_shifting: 請選擇特殊地形
   recognizing_entry: 正在辨識特殊地形與黑夜王…

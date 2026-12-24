@@ -20,6 +20,8 @@ manual_filter:
   filter_hint: Click the + buttons and set the actual stronghold types and bosses to filter the maps.
   all_nightlords: All
   auto_recognize: Auto detect
+  recognize_visible_pois: Detect visible strongholds
+  recognizing_visible_pois: Detecting strongholds…
   empty: Empty
   select_earth_shifting: Select Shifting Earth
   recognizing_entry: Detecting Shifting Earth and Nightlord…
