@@ -608,6 +608,7 @@ class ManualFilterOverlay(OverlayWindow):
             "QFrame { background: #263442; border: 1px solid #74899f; }"
             "QPushButton { color: white; background: #3a4d60; border: 1px solid #687f96; padding: 4px; }"
             "QPushButton:hover { background: #54728e; }"
+            + ("QPushButton { text-align: left; }" if columns == 1 else "")
             + (
                 "QPushButton[selected=true] { background: #486681; }"
                 "QPushButton:pressed { background: #20344a; }"
