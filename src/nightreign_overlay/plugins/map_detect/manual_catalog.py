@@ -195,11 +195,22 @@ class ManualFilterCatalog:
         return sorted(values, key=lambda value: (self.info.get_name(value) or "", value))
 
     def _boss_name_option(self, value: int) -> tuple[tuple[str, str], str]:
-        name = self._wildcard_names.get(value) or self.info.get_name(value) or str(value)
-        return boss_name_option(self.language, name)
+        return boss_name_option(self.language, self.boss_name(value))
 
     def is_boss_wildcard(self, value: int) -> bool:
         return value in self._wildcard_names
+
+    def boss_wildcard_for(self, boss: int) -> int | None:
+        return self._wildcard_by_boss.get(boss)
+
+    def boss_wildcard_members(self, wildcard: int) -> list[int]:
+        return sorted(
+            (boss for boss, group in self._wildcard_by_boss.items() if group == wildcard),
+            key=lambda boss: (self._boss_name_option(boss)[0], boss),
+        )
+
+    def boss_name(self, value: int) -> str:
+        return self._wildcard_names.get(value) or self.info.get_name(value) or str(value)
 
     def named_option_label(self, point: NamedPoint, value: int, *, wildcard_tag: str = "") -> str:
         if point.kind == "boss":

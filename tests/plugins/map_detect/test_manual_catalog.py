@@ -142,7 +142,7 @@ def test_mmv_boss_wildcard_matches_the_union_of_exact_choices_at_the_same_point(
     (wildcard,) = (
         option
         for option in options
-        if catalog.named_option_label(point, option, wildcard_tag="[所有]") == "M - [所有] 米兰达花"
+        if catalog.named_option_label(point, option, wildcard_tag="[任意]") == "M - [任意] 米兰达花"
     )
     reachable = variants.intersection(options)
     assert len(reachable) > 1

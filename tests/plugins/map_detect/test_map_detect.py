@@ -10,8 +10,9 @@ import numpy as np
 import pytest
 from PIL import Image
 from PyQt6.QtCore import QPoint, QRect, Qt
+from PyQt6.QtGui import QContextMenuEvent
 from PyQt6.QtTest import QSignalSpy, QTest
-from PyQt6.QtWidgets import QLabel, QPushButton, QScrollArea, QWidget
+from PyQt6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
 from nightreign_overlay.core.app_config import AppConfig
 from nightreign_overlay.core.config import ConfigStore
@@ -621,6 +622,9 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     assert choices.model() is manual.map_id_model
     assert choices.model().rowCount() == len(initial)
     assert panel.verticalScrollBar().maximum() > 0
+    first, second, third = (choices.visualRect(choices.model().index(i, 0)) for i in range(3))
+    assert first.y() == second.y() < third.y()
+    assert first.x() == third.x() < second.x()
     last_index = choices.model().index(choices.model().rowCount() - 1, 0)
     choices.scrollTo(last_index)
     assert choices.visualRect(last_index).isValid()
@@ -634,6 +638,18 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     assert manual._popup is None and not panel.isVisible()
     assert plugin._manual_filtering and not submitted
 
+    manual.set_candidate_ids([2878, 2880, 2882, 5250])
+    combo.showPopup()
+    panel = manual._popup
+    choices = panel.widget().layout().itemAt(0).widget()
+    for i in range(combo.count()):
+        index = choices.model().index(i, 0)
+        rect = choices.visualRect(index)
+        assert rect.width() >= choices.fontMetrics().horizontalAdvance(index.data()) + 16
+    assert panel.horizontalScrollBar().maximum() == 0
+    manual.close_popup()
+    manual.set_candidate_ids([pattern.id for pattern in initial])
+
     target = initial[0]
     for pos in catalog.positions(0, 0):
         choice = PoiChoice(*catalog.value(target, pos))
@@ -645,6 +661,19 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
     plugin._on_manual_poi_choice(pos, choice)
     expected_ids = sorted(p.id for p in remaining)
     assert [combo.itemData(i) for i in range(combo.count())] == expected_ids
+    button = manual.position_buttons[pos]
+    menu_requests = []
+    monkeypatch.setattr(manual, "_open_context_menu", menu_requests.append)
+    center = button.rect().center()
+    for widget, position in ((button, center), (manual, QPoint(0, 0))):
+        event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, position, widget.mapToGlobal(position))
+        QApplication.sendEvent(widget, event)
+        assert event.isAccepted()
+    assert not menu_requests
+    QTest.mouseClick(button, Qt.MouseButton.RightButton)
+    assert pos not in manual.explicit_choices
+    assert_ids(0, 0)
+    plugin._on_manual_poi_choice(pos, choice)
     excluded_id = next(p.id for p in initial if p.id not in expected_ids)
     manual.mapIdSelected.emit(excluded_id)
     assert plugin._manual_filtering
@@ -1294,13 +1323,17 @@ def test_manual_boss_castle_geometry_name_menu_and_selection(maps, monkeypatch):
         else:
             assert button.mask().isEmpty()
         button.click()
-        menu = manual._popup
+        popup = manual._popup
         values = catalog.named_options(0, None, {}, point)
-        assert [action.text() for action in menu.actions()] == [
+        options = popup.primary.widget().findChildren(QPushButton) if kind == "boss" else popup.actions()
+        assert [option.text() for option in options] == [
             catalog.named_option_label(point, value) if value else manual._tr("manual_filter.empty")
             for value in values
         ]
-        menu.actions()[0].trigger()
+        if kind == "boss":
+            options[0].click()
+        else:
+            options[0].trigger()
         assert selected[-1] == [point, PoiChoice(values[0], None)]
         assert manual._popup is None
         manual.set_filter_state({point: PoiChoice(values[0], None)}, {})
@@ -1328,23 +1361,69 @@ def test_manual_boss_wildcard_tag_and_selection_in_both_popup_modes(maps, monkey
     wildcard = next(
         value
         for value in catalog.named_options(0, None, {}, point)
-        if catalog.named_option_label(point, value, wildcard_tag="[所有]") == "M - [所有] 米兰达花"
+        if catalog.named_option_label(point, value, wildcard_tag="[任意]") == "M - [任意] 米兰达花"
     )
     for keep_focus in (True, False):
         plugin.config.keep_game_focus.set(keep_focus)
         manual.named_buttons[point].click()
-        buttons = {button.text(): button for button in manual._popup.findChildren(QPushButton)}
-        button = buttons["M - [所有] 米兰达花"]
-        wildcard_label = button.findChild(QLabel)
-        exact_label = buttons["M - 米兰达花"].findChild(QLabel)
-        assert '#ffeb3b;">[所有]</span>' in wildcard_label.text()
-        assert wildcard_label.mapToGlobal(QPoint()).x() == exact_label.mapToGlobal(QPoint()).x()
-        if isinstance(manual._popup, QScrollArea):
-            manual._popup.ensureWidgetVisible(button)
-        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        panel = manual._popup
+        assert panel.isWindow() != keep_focus
+        primary = panel.primary
+        assert primary.verticalScrollBar().maximum() > 0
+        rows = primary.widget().findChildren(QPushButton)
+        first, second, third = (row.geometry() for row in rows[:3])
+        assert first.y() < second.y() < third.y()
+        assert first.x() == second.x() == third.x()
+        anchor = manual.named_buttons[point]
+        previous_height_limit = max(anchor.y(), manual.height() - anchor.y() - anchor.height())
+        bounds = manual._popup_bounds(anchor, inline=keep_focus)
+        expected_height = min(
+            bounds.height(), min(manual.height(), previous_height_limit + manual.height() // 10) * 3 // 2
+        )
+        assert primary.height() == expected_height
+        assert bounds.contains(panel.geometry())
+        anchor_top = anchor.y() if keep_focus else anchor.mapToGlobal(QPoint()).y()
+        assert panel.y() == max(bounds.top(), min(anchor_top, bounds.bottom() + 1 - panel.height()))
+        assert primary.horizontalScrollBar().maximum() == 0
+        assert primary.viewport().width() >= primary.widget().layout().sizeHint().width()
+        buttons = {button.text(): button for button in rows}
+        group_button = buttons["M - 米兰达花..."]
+        assert "[任意]" not in group_button.text()
+        assert '#ffeb3b;">M - 米兰达花...</span>' in group_button.findChild(QLabel).text()
+        primary.ensureWidgetVisible(group_button)
+        previous_choices = dict(manual.explicit_choices)
+        QTest.mouseClick(group_button, Qt.MouseButton.LeftButton)
+        assert manual._popup is panel and manual.explicit_choices == previous_choices
+        side = panel.side
+        assert side.x() > primary.geometry().right() + 1
+        center = panel.mapFromGlobal(group_button.mapToGlobal(group_button.rect().center())).y()
+        side_top = max(
+            bounds.top(),
+            min(panel.y() + center - (side.height() - 1) // 2, bounds.bottom() + 1 - side.height()),
+        )
+        assert panel.y() + side.y() == side_top
+        assert bounds.contains(panel.geometry())
+        assert side.horizontalScrollBar().maximum() == 0
+        assert side.viewport().width() >= side.widget().layout().sizeHint().width()
+        variants = side.widget().findChildren(QPushButton)
+        assert [button.text() for button in variants] == [
+            "[任意] 米兰达花",
+            *(
+                catalog.boss_name(value)
+                for value in catalog.boss_wildcard_members(wildcard)
+                if value in catalog.named_options(0, None, {}, point)
+            ),
+        ]
+        assert '#ffeb3b;">[任意]</span>' in variants[0].findChild(QLabel).text()
+        selected = (
+            variants[0] if keep_focus else next(button for button in variants if button.text() == "米兰达花")
+        )
+        side.ensureWidgetVisible(selected)
+        QTest.mouseClick(selected, Qt.MouseButton.LeftButton)
         assert manual._popup is None
-        assert manual.explicit_choices[point] == PoiChoice(wildcard, None)
-        assert manual.named_buttons[point].toolTip() == "M - [所有] 米兰达花"
+        assert manual.explicit_choices[point] == PoiChoice(wildcard if keep_focus else 46513, None)
+        QTest.mouseClick(manual.named_buttons[point], Qt.MouseButton.RightButton)
+        assert point not in manual.explicit_choices
 
 
 @pytest.mark.parametrize("map_size", [375, 750, 1125])
@@ -1425,17 +1504,17 @@ def test_keep_game_focus_uses_child_panels_and_can_be_switched_off(maps, monkeyp
     assert manual.isVisible() and manual._popup is panel
     plugin._on_frame(FrameCaptured(solid_image(100, 100, (0, 0, 0)), 1000.0))
     assert not submitted
-    choices = panel.widget().findChildren(QPushButton)
-    assert [button.text() for button in choices] == [combo.itemText(i) for i in range(combo.count())]
-    QTest.mousePress(choices[0], Qt.MouseButton.LeftButton)
-    assert choices[0].isDown()
-    QTest.mouseRelease(choices[0], Qt.MouseButton.LeftButton)
+    choices = panel.widget().layout().itemAt(0).widget()
+    assert choices.model() is combo.model()
+    first, second = (choices.visualRect(combo.model().index(i, 0)) for i in range(2))
+    assert first.x() == second.x() and first.y() < second.y()
+    QTest.mouseClick(choices.viewport(), Qt.MouseButton.LeftButton, pos=first.center())
     assert combo.currentIndex() == 0
     assert manual._popup is None
 
     combo.showPopup()
-    selected = manual._popup.widget().findChildren(QPushButton)[0]
-    assert selected.property("selected")
+    view = manual._popup.widget().layout().itemAt(0).widget()
+    assert view.currentIndex().row() == 0
     QTest.mouseClick(manual, Qt.MouseButton.LeftButton, pos=QPoint(700, 700))
     assert manual._popup is None and combo.currentIndex() == 0
 
@@ -1443,9 +1522,18 @@ def test_keep_game_focus_uses_child_panels_and_can_be_switched_off(maps, monkeyp
     point = next(p for p in manual.catalog.named_positions(0) if p.kind == "boss")
     manual.named_buttons[point].click()
     assert manual._popup is not None and manual._popup.window() is manual
-    panel_texts = [button.text() for button in manual._popup.widget().findChildren(QPushButton)]
+    panel_texts = [button.text() for button in manual._popup.primary.widget().findChildren(QPushButton)]
     assert any(text[1:4] == " - " for text in panel_texts)
     plugin.config.keep_game_focus.set(False)
     assert manual._popup is None and not combo.inline
+    nightlord = manual.nightlord_combo
+    nightlord.showPopup()
+    assert manual._popup.isWindow()
+    view = manual._popup.widget().layout().itemAt(0).widget()
+    first, second = (view.visualRect(nightlord.model().index(i, 0)) for i in range(2))
+    assert first.x() == second.x() and first.y() < second.y()
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=second.center())
+    assert nightlord.currentIndex() == 1 and manual._popup is None
+    manual.set_recognized_parameters(0, None)
     manual.named_buttons[point].click()
     assert manual._popup is not None and manual._popup.isWindow()

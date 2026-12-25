@@ -457,11 +457,14 @@ class MapDetectPlugin(Plugin):
         self._manual_overlay.refresh_positions()
         self._rematch_manual_filter()
 
-    def _on_manual_poi_choice(self, pos: Position | NamedPoint, choice: PoiChoice) -> None:
+    def _on_manual_poi_choice(self, pos: Position | NamedPoint, choice: PoiChoice | None) -> None:
         if not self._manual_filtering or self._manual_overlay is None:
             return
         explicit = dict(self._manual_overlay.explicit_choices)
-        explicit[pos] = choice
+        if choice is None:
+            explicit.pop(pos, None)
+        else:
+            explicit[pos] = choice
         self._manual_overlay.set_filter_state(explicit, {})
         self._rematch_manual_filter()
 
