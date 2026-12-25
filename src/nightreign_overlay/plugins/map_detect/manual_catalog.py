@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from nightreign_overlay.plugins.map_detect.detector import (
     poi_subicon_for,
 )
 from nightreign_overlay.plugins.map_detect.map_info import MapInfo, MapPattern, Position
-from nightreign_overlay.plugins.map_detect.resources import VANILLA
+from nightreign_overlay.plugins.map_detect.resources import VANILLA, get_data_path, version_data_dir
 
 EMPTY = 0  # Base group meaning "no stronghold"; matches the detector's empty POI category.
 NONE: None = None  # Explicitly require the stronghold to have no badge.
@@ -62,10 +63,25 @@ class ManualFilterCatalog:
         poi_cate_info: Mapping[int, PoiCategoryInfo],
         *,
         language: str = "zh_CN",
+        game_version: str = VANILLA,
     ) -> None:
         self.info = info
         self.language = language
         self.poi_cate_info = poi_cate_info
+        # Negative option IDs are local to the catalog. Actual Boss IDs and EMPTY are nonnegative.
+        self._wildcard_names: dict[int, str] = {}
+        self._wildcard_by_boss: dict[int, int] = {}
+        path = get_data_path(f"{version_data_dir(game_version)}/boss_wildcards.csv")
+        with open(path, encoding="utf-8-sig", newline="") as stream:
+            for option, row in enumerate(csv.DictReader(stream), start=1):
+                members = [int(value) for value in row["boss_ids"].split()]
+                if not members:
+                    raise ValueError(f"{path}: wildcard group without Boss IDs")
+                for member in members:
+                    if not info.is_boss_type(member) or member in self._wildcard_by_boss:
+                        raise ValueError(f"{path}: invalid or repeated wildcard Boss ID {member}")
+                    self._wildcard_by_boss[member] = -option
+                self._wildcard_names[-option] = row.get(language) or row["zh_CN"]
         # Same rule as the detector's pattern scoring: non-POI constructions count as empty.
         self._poi_types = frozenset(all_poi_images)
         self._group_of: dict[int, int] = {0: EMPTY}
@@ -80,7 +96,7 @@ class ManualFilterCatalog:
     def load(cls, language: str, game_version: str = VANILLA) -> ManualFilterCatalog:
         info = load_default_map_info(language, game_version)
         all_poi_images, poi_cate_info = build_poi_categories(info)
-        return cls(info, all_poi_images, poi_cate_info, language=language)
+        return cls(info, all_poi_images, poi_cate_info, language=language, game_version=game_version)
 
     # Values and choices -------------------------------------------------------------------------
 
@@ -171,18 +187,27 @@ class ManualFilterCatalog:
     ) -> list[int]:
         values = self.base_options(earth_shifting, nightlord, explicit, point)
         if point.kind == "boss":
+            wildcards = {self._wildcard_by_boss[value] for value in values if value in self._wildcard_by_boss}
             return sorted(
-                values,
+                [*values, *wildcards],
                 key=lambda value: (value != EMPTY, self._boss_name_option(value)[0], value),
             )
         return sorted(values, key=lambda value: (self.info.get_name(value) or "", value))
 
     def _boss_name_option(self, value: int) -> tuple[tuple[str, str], str]:
-        return boss_name_option(self.language, self.info.get_name(value) or str(value))
+        name = self._wildcard_names.get(value) or self.info.get_name(value) or str(value)
+        return boss_name_option(self.language, name)
 
-    def named_option_label(self, point: NamedPoint, value: int) -> str:
+    def is_boss_wildcard(self, value: int) -> bool:
+        return value in self._wildcard_names
+
+    def named_option_label(self, point: NamedPoint, value: int, *, wildcard_tag: str = "") -> str:
         if point.kind == "boss":
-            return self._boss_name_option(value)[1]
+            label = self._boss_name_option(value)[1]
+            if self.is_boss_wildcard(value) and wildcard_tag:
+                name = self._wildcard_names[value]
+                return f"{label.removesuffix(name)}{wildcard_tag} {name}"
+            return label
         return self.info.get_name(value) or str(value)
 
     def candidates(
@@ -197,7 +222,16 @@ class ManualFilterCatalog:
             pattern
             for pattern in self._pool(earth_shifting, nightlord)
             if all(
-                any(choice.accepts(value) for value in self.values(pattern, pos))
+                any(
+                    choice.accepts(value)
+                    or (
+                        choice.base < 0
+                        and isinstance(pos, NamedPoint)
+                        and pos.kind == "boss"
+                        and self._wildcard_by_boss.get(value[0]) == choice.base
+                    )
+                    for value in self.values(pattern, pos)
+                )
                 for pos, choice in constraints
             )
         ]

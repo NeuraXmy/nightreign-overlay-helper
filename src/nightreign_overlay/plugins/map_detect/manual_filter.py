@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from html import escape
 
 from PIL import Image
 from PyQt6.QtCore import QEvent, QPoint, QRect, QSignalBlocker, QSize, Qt, pyqtSignal
@@ -34,6 +35,7 @@ from PyQt6.QtWidgets import (
     QStylePainter,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from nightreign_overlay.plugins.map_detect.manual_catalog import (
@@ -92,6 +94,31 @@ class _PointButton(QPushButton):
         painter.drawControl(QStyle.ControlElement.CE_PushButtonBevel, option)
         option.rect.translate(0, -1)
         painter.drawControl(QStyle.ControlElement.CE_PushButtonLabel, option)
+
+
+class _NamedOptionButton(QPushButton):
+    """Use the same text layout for plain and highlighted named options."""
+
+    def __init__(self, text: str, tag: str, parent: QWidget, *, inset: int = 5) -> None:
+        super().__init__(text, parent)
+        markup = escape(text)
+        if tag:
+            prefix, _, name = text.partition(tag)
+            markup = f'{escape(prefix)}<span style="color: #ffeb3b;">{escape(tag)}</span>{escape(name)}'
+        label = QLabel(markup, self)
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        label.setStyleSheet("color: white; background: transparent; border: 0;")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(inset, 0, inset, 0)
+        layout.addWidget(label)
+        self.setMinimumWidth(label.sizeHint().width() + 2 * inset)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = ""
+        QStylePainter(self).drawControl(QStyle.ControlElement.CE_PushButton, option)
 
 
 class _DiamondButton(QPushButton):
@@ -496,9 +523,12 @@ class ManualFilterOverlay(OverlayWindow):
             self.earth_shifting, self.nightlord, self.explicit_choices, point
         )
         empty = self._tr("manual_filter.empty")
+        tag = self._tr("manual_filter.boss_wildcard")
         labels = {
-            ctype: self.catalog.named_option_label(point, ctype) if ctype else empty for ctype in choices
+            ctype: self.catalog.named_option_label(point, ctype, wildcard_tag=tag) if ctype else empty
+            for ctype in choices
         }
+        wildcards = {i for i, ctype in enumerate(choices) if self.catalog.is_boss_wildcard(ctype)}
         if self._keep_game_focus:
             current = self._display_choice(point)
             selected = choices.index(current.base) if current and current.base in choices else -1
@@ -514,6 +544,7 @@ class ManualFilterOverlay(OverlayWindow):
                 ],
                 columns=1,
                 selected=selected,
+                wildcard_tags=dict.fromkeys(wildcards, tag) if wildcards else None,
             )
             return
         self.close_popup()
@@ -523,9 +554,21 @@ class ManualFilterOverlay(OverlayWindow):
             " font-size: 12px; padding: 3px; }"
             "QMenu::item { padding: 3px 12px; }"
             "QMenu::item:selected { background: #54728e; }"
+            "QPushButton { background: transparent; border: 0; padding: 3px 12px; }"
+            "QPushButton:hover { background: #54728e; }"
         )
-        for ctype in choices:
-            action = menu.addAction(labels[ctype])
+        for index, ctype in enumerate(choices):
+            label = labels[ctype]
+            if wildcards:
+                action = QWidgetAction(menu)
+                action.setText(label)
+                button = _NamedOptionButton(label, tag if index in wildcards else "", menu, inset=12)
+                button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                button.clicked.connect(action.trigger)
+                action.setDefaultWidget(button)
+                menu.addAction(action)
+            else:
+                action = menu.addAction(label)
             action.triggered.connect(
                 lambda _checked=False, value=ctype: self._popup_choice(
                     lambda: self.poiChoiceChanged.emit(point, PoiChoice(value, None))
@@ -598,6 +641,7 @@ class ManualFilterOverlay(OverlayWindow):
         columns: int = 4,
         selected: int = -1,
         scrollable: bool = False,
+        wildcard_tags: dict[int, str] | None = None,
     ) -> None:
         self.close_popup()
         if not options:
@@ -620,7 +664,11 @@ class ManualFilterOverlay(OverlayWindow):
         grid.setContentsMargins(6, 6, 6, 6)
         grid.setSpacing(4)
         for index, (text, image, callback) in enumerate(options):
-            button = QPushButton(text or "", popup)
+            button = (
+                _NamedOptionButton(text or "", wildcard_tags.get(index, ""), popup)
+                if wildcard_tags is not None
+                else QPushButton(text or "", popup)
+            )
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             if scrollable or (inline and columns == 1):
@@ -772,7 +820,14 @@ class ManualFilterOverlay(OverlayWindow):
             if isinstance(button, _DiamondButton):
                 button.unset = choice is None
                 button.update()
-            name = self.catalog.info.get_name(choice.base) if choice and choice.base else ""
+            name = ""
+            if choice and choice.base:
+                if self.catalog.is_boss_wildcard(choice.base):
+                    name = self.catalog.named_option_label(
+                        point, choice.base, wildcard_tag=self._tr("manual_filter.boss_wildcard")
+                    )
+                else:
+                    name = self.catalog.info.get_name(choice.base)
             button.setToolTip(name or "")
             button.raise_()
         self.visible_pois_button.raise_()

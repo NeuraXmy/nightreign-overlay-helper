@@ -19,6 +19,7 @@ manual_filter:
   or_select_directly: または直接選択
   filter_hint: ＋ボタンを押し、実際の拠点タイプとボスを指定して絞り込んでください。
   all_nightlords: すべて
+  boss_wildcard: "[すべて]"
   auto_recognize: 自動認識
   recognize_visible_pois: 表示中の拠点を認識
   recognizing_visible_pois: 拠点を認識中…

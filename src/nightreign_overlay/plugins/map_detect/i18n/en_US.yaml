@@ -19,6 +19,7 @@ manual_filter:
   or_select_directly: Or select directly
   filter_hint: Click the + buttons and set the actual stronghold types and bosses to filter the maps.
   all_nightlords: All
+  boss_wildcard: "[All]"
   auto_recognize: Auto detect
   recognize_visible_pois: Detect visible strongholds
   recognizing_visible_pois: Detecting strongholds…

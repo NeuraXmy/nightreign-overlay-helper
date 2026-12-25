@@ -19,6 +19,7 @@ manual_filter:
   or_select_directly: 或者直接选择
   filter_hint: 点击+号按钮并填入实际的据点类型与Boss以进行筛选
   all_nightlords: 所有
+  boss_wildcard: "[所有]"
   auto_recognize: 自动识别
   recognize_visible_pois: 识别可见据点
   recognizing_visible_pois: 正在识别据点…

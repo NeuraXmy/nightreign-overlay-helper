@@ -11,7 +11,7 @@ import pytest
 from PIL import Image
 from PyQt6.QtCore import QPoint, QRect, Qt
 from PyQt6.QtTest import QSignalSpy, QTest
-from PyQt6.QtWidgets import QPushButton, QWidget
+from PyQt6.QtWidgets import QLabel, QPushButton, QScrollArea, QWidget
 
 from nightreign_overlay.core.app_config import AppConfig
 from nightreign_overlay.core.config import ConfigStore
@@ -26,7 +26,7 @@ from nightreign_overlay.plugins.map_detect import detector as detector_module
 from nightreign_overlay.plugins.map_detect import plugin as module
 from nightreign_overlay.plugins.map_detect.api import MapRecognitionApi
 from nightreign_overlay.plugins.map_detect.detector import MapDetectResult
-from nightreign_overlay.plugins.map_detect.manual_catalog import PoiChoice
+from nightreign_overlay.plugins.map_detect.manual_catalog import ManualFilterCatalog, PoiChoice
 from nightreign_overlay.plugins.map_detect.overlay import MapOverlayState
 from nightreign_overlay.plugins.map_detect.plugin import MapDetectPlugin, MatchFlag, _Job
 from nightreign_overlay.plugins.map_detect.resources import MMV_2_19, VANILLA
@@ -1310,6 +1310,41 @@ def test_manual_boss_castle_geometry_name_menu_and_selection(maps, monkeypatch):
         assert button.text() == "+"
     manual.set_recognized_parameters(4, None)
     assert all(button.isHidden() for point, button in manual.named_buttons.items() if point.kind == "castle")
+
+
+def test_manual_boss_wildcard_tag_and_selection_in_both_popup_modes(maps, monkeypatch):
+    plugin, _, manager, _ = maps
+    monkeypatch.setattr(manager.backend, "supports_nonactivating_mouse", True)
+    plugin, _, _ = _ready(maps, monkeypatch)
+    catalog = ManualFilterCatalog.load("zh_CN", MMV_2_19)
+    plugin._manual_catalog = catalog
+    plugin._toggle_manual_filter()
+    manual = plugin._manual_overlay
+    manual.set_map_region(QRect(0, 0, 750, 750))
+    manual.set_recognized_parameters(0, None)
+    point = next(
+        point for point in catalog.named_positions(0) if 46513 in catalog.named_options(0, None, {}, point)
+    )
+    wildcard = next(
+        value
+        for value in catalog.named_options(0, None, {}, point)
+        if catalog.named_option_label(point, value, wildcard_tag="[所有]") == "M - [所有] 米兰达花"
+    )
+    for keep_focus in (True, False):
+        plugin.config.keep_game_focus.set(keep_focus)
+        manual.named_buttons[point].click()
+        buttons = {button.text(): button for button in manual._popup.findChildren(QPushButton)}
+        button = buttons["M - [所有] 米兰达花"]
+        wildcard_label = button.findChild(QLabel)
+        exact_label = buttons["M - 米兰达花"].findChild(QLabel)
+        assert '#ffeb3b;">[所有]</span>' in wildcard_label.text()
+        assert wildcard_label.mapToGlobal(QPoint()).x() == exact_label.mapToGlobal(QPoint()).x()
+        if isinstance(manual._popup, QScrollArea):
+            manual._popup.ensureWidgetVisible(button)
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        assert manual._popup is None
+        assert manual.explicit_choices[point] == PoiChoice(wildcard, None)
+        assert manual.named_buttons[point].toolTip() == "M - [所有] 米兰达花"
 
 
 @pytest.mark.parametrize("map_size", [375, 750, 1125])

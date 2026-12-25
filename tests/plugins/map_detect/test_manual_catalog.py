@@ -6,8 +6,10 @@ from nightreign_overlay.plugins.map_detect import boss_names
 from nightreign_overlay.plugins.map_detect.manual_catalog import (
     UNSET,
     ManualFilterCatalog,
+    NamedPoint,
     PoiChoice,
 )
+from nightreign_overlay.plugins.map_detect.resources import MMV_2_19
 
 
 def _catalog() -> ManualFilterCatalog:
@@ -75,8 +77,6 @@ def test_inference_is_display_only_and_options_ignore_the_positions_own_constrai
 
 
 def test_named_points_follow_drawn_boss_and_castle_rules_and_filter_exact_types():
-    from nightreign_overlay.plugins.map_detect.manual_catalog import NamedPoint
-
     catalog = _catalog()
     for earth in sorted(catalog.info.all_earth_shiftings):
         pool = catalog.candidates(earth, None, {})
@@ -127,6 +127,36 @@ def test_named_and_poi_constraints_combine_without_inference_becoming_explicit()
     inferred = catalog.inferred([pattern], catalog.filter_positions(earth, nightlord), {})
     assert point in inferred
     assert catalog.value(pattern, point)[0] == inferred[point].base
+
+
+def test_mmv_boss_wildcard_matches_the_union_of_exact_choices_at_the_same_point():
+    catalog = ManualFilterCatalog.load("zh_CN", MMV_2_19)
+    variants = {46512, 46513, 46514, 46515}
+    earth = 0
+    point = next(
+        point
+        for point in catalog.named_positions(earth)
+        if len(variants.intersection(catalog.base_options(earth, None, {}, point))) > 1
+    )
+    options = catalog.named_options(earth, None, {}, point)
+    (wildcard,) = (
+        option
+        for option in options
+        if catalog.named_option_label(point, option, wildcard_tag="[所有]") == "M - [所有] 米兰达花"
+    )
+    reachable = variants.intersection(options)
+    assert len(reachable) > 1
+    matches = catalog.candidates(earth, None, {point: PoiChoice(wildcard, None)})
+    assert {p.id for p in matches} == {
+        p.id
+        for variant in reachable
+        for p in catalog.candidates(earth, None, {point: PoiChoice(variant, None)})
+    }
+    assert {base for p in matches for base, _ in catalog.values(p, point) if base in variants} == reachable
+    assert catalog.named_options(earth, None, {point: PoiChoice(wildcard, None)}, point) == options
+    for other in catalog.named_positions(earth):
+        if other.kind == "castle" or not variants.intersection(catalog.base_options(earth, None, {}, other)):
+            assert wildcard not in catalog.named_options(earth, None, {}, other)
 
 
 def test_boss_options_use_localized_cached_keys_and_labels(monkeypatch):
