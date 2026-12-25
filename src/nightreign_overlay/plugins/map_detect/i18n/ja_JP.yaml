@@ -49,8 +49,6 @@ drawing:
   unknown_boss: 不明なボス
   day_boss: Day{day} {name}
   extra_boss: 追加ボス：{name}
-  rooftop: 屋上：{name}
-  basement: 地下：{name}
   flask: 聖杯瓶
   merchant_village: 商人の村
   demon_merchant: 天秤の商人

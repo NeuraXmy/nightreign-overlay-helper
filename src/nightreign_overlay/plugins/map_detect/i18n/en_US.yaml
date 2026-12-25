@@ -49,8 +49,6 @@ drawing:
   unknown_boss: Unknown boss
   day_boss: Day {day} {name}
   extra_boss: 'Extra boss: {name}'
-  rooftop: 'Roof: {name}'
-  basement: 'Basement: {name}'
   flask: Flask
   merchant_village: Merchant Village
   demon_merchant: Scale-Bearing Merchant

@@ -670,6 +670,8 @@ def test_manual_map_id_selects_one_current_candidate(maps, monkeypatch, keep_gam
         QApplication.sendEvent(widget, event)
         assert event.isAccepted()
     assert not menu_requests
+    manual.set_filter_state({pos: PoiChoice(0, None)}, {})
+    assert button.text() == "∅" and button.icon().isNull()
     QTest.mouseClick(button, Qt.MouseButton.RightButton)
     assert pos not in manual.explicit_choices
     assert_ids(0, 0)
@@ -1339,6 +1341,8 @@ def test_manual_boss_castle_geometry_name_menu_and_selection(maps, monkeypatch):
         manual.set_filter_state({point: PoiChoice(values[0], None)}, {})
         assert button.text() == "✓"
         assert button.icon().isNull()
+        QTest.mouseClick(button, Qt.MouseButton.RightButton)
+        assert selected[-1] == [point, None]
         manual.clear_poi_choices()
         assert button.text() == "+"
     manual.set_recognized_parameters(4, None)
@@ -1363,6 +1367,13 @@ def test_manual_boss_wildcard_tag_and_selection_in_both_popup_modes(maps, monkey
         for value in catalog.named_options(0, None, {}, point)
         if catalog.named_option_label(point, value, wildcard_tag="[任意]") == "M - [任意] 米兰达花"
     )
+    original_options = catalog.named_options
+    other_variants = set(catalog.boss_wildcard_members(wildcard)) - {46513}
+
+    def single_variant_options(earth, nightlord, explicit, named_point):
+        options = original_options(earth, nightlord, explicit, named_point)
+        return [value for value in options if value not in other_variants]
+
     for keep_focus in (True, False):
         plugin.config.keep_game_focus.set(keep_focus)
         manual.named_buttons[point].click()
@@ -1424,6 +1435,20 @@ def test_manual_boss_wildcard_tag_and_selection_in_both_popup_modes(maps, monkey
         assert manual.explicit_choices[point] == PoiChoice(wildcard if keep_focus else 46513, None)
         QTest.mouseClick(manual.named_buttons[point], Qt.MouseButton.RightButton)
         assert point not in manual.explicit_choices
+        with monkeypatch.context() as patch:
+            patch.setattr(catalog, "named_options", single_variant_options)
+            manual.named_buttons[point].click()
+            panel = manual._popup
+            group_button = next(
+                button
+                for button in panel.primary.widget().findChildren(QPushButton)
+                if button.text() == "M - 米兰达花..."
+            )
+            panel.primary.ensureWidgetVisible(group_button)
+            QTest.mouseClick(group_button, Qt.MouseButton.LeftButton)
+            assert manual._popup is None
+            assert manual.explicit_choices[point] == PoiChoice(wildcard, None)
+        QTest.mouseClick(manual.named_buttons[point], Qt.MouseButton.RightButton)
 
 
 @pytest.mark.parametrize("map_size", [375, 750, 1125])

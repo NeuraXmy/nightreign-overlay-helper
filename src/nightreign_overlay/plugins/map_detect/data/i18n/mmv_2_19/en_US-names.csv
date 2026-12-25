@@ -43,22 +43,22 @@ id,name
 40908,Ancient Sorcerer's Rise
 45511,Black Knife Assassin
 45512,Stray Bloodhound Knight
-45513,Duelist·Frenzied
+45513,Duelist･Frenzied
 45514,Outrider Knight
 46511,Red Wolf of the King Consort
-46512,Miranda Blossom·Magic
+46512,Miranda Blossom･Magic
 46513,Miranda Blossom
-46514,Miranda Blossom·Rot
-46515,Miranda Blossom·Frenzy
+46514,Miranda Blossom･Rot
+46515,Miranda Blossom･Frenzy
 46516,Demi-Human Queen
 46521,Draconic Tree Sentinel
 46522,Putrid Tree Spirit
 46523,Putrid Avatar
 46524,Royal Carian Knight
 46531,Tree Sentinel
-46532,Crucible Knight·Spear
-46533,Crucible Knight·Sword and Shield
-46534,Crucible Knight·Hammer
+46532,Crucible Knight･Spear
+46533,Crucible Knight･Sword and Shield
+46534,Crucible Knight･Hammer
 46541,Ancient Dragon
 46542,Mountaintop Ice Dragon
 46543,Decaying Rancor Dragon
@@ -102,26 +102,26 @@ id,name
 46662,Great Red Bear
 46663,Divine Beast Dancing Lion
 46671,Erdtree Avatar
-46672,Hollow Manservant·Blade
-46673,Hollow Manservant·Board
-46674,Hollow Manservant·Jar
+46672,Hollow Manservant･Blade
+46673,Hollow Manservant･Board
+46674,Hollow Manservant･Jar
 46681,Godskin Apostle
 46682,Godskin Noble
 46683,Dragonkin Soldier
 46691,Grafted Scion
-46692,Leonine Misbegotten·Holy
-46693,Duelist·Rotten
+46692,Leonine Misbegotten･Holy
+46693,Duelist･Rotten
 46694,Divine Bird Warrior
-46695,Corvian Knight·Quills
-46696,Corvian Knight·Talons
-46711,Black Knight·Hammer and Shield
-46712,Black Knight·Twinblade
+46695,Corvian Knight･Quills
+46696,Corvian Knight･Talons
+46711,Black Knight･Hammer and Shield
+46712,Black Knight･Twinblade
 46713,Fire Knight Captain
 46714,Royal Revenant
 46721,Demi-Human Swordmaster
 46722,Curseblade
-46723,Death Knight·Twin Axes
-46724,Death Knight·Longhaft Axe
+46723,Death Knight･Twin Axes
+46724,Death Knight･Longhaft Axe
 46741,Godskin Duo
 46742,Death Rite Bird
 46743,Fallingstar Beast
@@ -136,8 +136,8 @@ id,name
 46773,Runebear
 46774,Red Wolf of the Champion
 46811,Black Knife Assassin
-46812,Duelist·Frenzied
-46813,Duelist·Rotten
+46812,Duelist･Frenzied
+46813,Duelist･Rotten
 46814,Death Knight
 46821,Red Wolf of the King Consort
 46822,Corvian Knight
@@ -152,18 +152,18 @@ id,name
 46873,Erdtree Burial Watchdog (Staff)
 46874,Erdtree Burial Watchdog (Fire)
 46881,Royal Revenant
-46882,Black Knight·Hammer and Shield
-46883,Black Knight·Twinblade
+46882,Black Knight･Hammer and Shield
+46883,Black Knight･Twinblade
 46884,Fire Knight Captain
 46911,Grafted Scion
-46912,Hollow Manservant·Jar
+46912,Hollow Manservant･Jar
 46913,Outrider Knight
 46914,Curseblade
 46951,Ancient Hero of Zamor
-46952,Crucible Knight·Sword and Shield
-46953,Crucible Knight·Spear
+46952,Crucible Knight･Sword and Shield
+46953,Crucible Knight･Spear
 46954,Cleanrot Knight
-46955,Crucible Knight·Hammer
+46955,Crucible Knight･Hammer
 49411,Rotten Duelist Fort
 49412,Banished Knight Fort
 49413,Grave Warden Fort

@@ -177,7 +177,7 @@ def test_boss_options_use_localized_cached_keys_and_labels(monkeypatch):
         assert option("zh_CN", "调香师群")[1] == "T - 调香师群"
         assert option("zh_CN", "飞龙")[0] < option("zh_CN", "腐败树灵")[0]
         assert option("ja_JP", "赤狼")[0] < option("ja_JP", "黒騎士")[0]
-        assert option("ja_JP", "黒騎士")[0] < option("ja_JP", "坩堝の騎士·槍")[0]
+        assert option("ja_JP", "黒騎士")[0] < option("ja_JP", "坩堝の騎士･槍")[0]
         assert option("en_US", "Black Knight")[0] < option("en_US", "blacksmith")[0]
         assert calls.count(("zh_CN", "腐败树灵")) == 1
     finally:

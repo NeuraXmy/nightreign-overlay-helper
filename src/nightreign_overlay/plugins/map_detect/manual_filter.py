@@ -424,8 +424,7 @@ class ManualFilterOverlay(OverlayWindow):
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _checked=False, p=point: self._show_named_popup(p))
-            if point.kind == "boss":
-                button.clearRequested.connect(lambda p=point: self._clear_point_choice(p))
+            button.clearRequested.connect(lambda p=point: self._clear_point_choice(p))
             button.hide()
             self.named_buttons[point] = button
         self._layout_position_buttons()
@@ -715,6 +714,10 @@ class ManualFilterOverlay(OverlayWindow):
         catalog = self.catalog
         if not isinstance(panel, _BossPopup) or catalog is None:
             return
+        variants = [boss for boss in catalog.boss_wildcard_members(group) if boss in available]
+        if len(variants) == 1:
+            self._popup_choice(lambda: self.poiChoiceChanged.emit(point, PoiChoice(group, None)))
+            return
         tag = self._tr("manual_filter.boss_wildcard")
         contents = QFrame()
         contents.setStyleSheet(_BOSS_OPTION_STYLE)
@@ -722,7 +725,6 @@ class ManualFilterOverlay(OverlayWindow):
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(4)
         current = self._display_choice(point)
-        variants = (boss for boss in catalog.boss_wildcard_members(group) if boss in available)
         for value in (group, *variants):
             name = catalog.boss_name(value)
             button = _NamedOptionButton(
@@ -991,7 +993,8 @@ class ManualFilterOverlay(OverlayWindow):
             choice = self._display_choice(pos)
             button.setEnabled(not recognizing)
             button.setIcon(QIcon())
-            button.setText("…" if recognizing else "+" if choice is None else "")
+            text = "+" if choice is None else "∅" if choice.base == EMPTY else ""
+            button.setText("…" if recognizing else text)
             button.setStyleSheet(_choice_style(choice is None))
             if choice is not None and choice.base != EMPTY:
                 button.setIcon(QIcon(_pil_pixmap(self.catalog.base_image(choice.base))))

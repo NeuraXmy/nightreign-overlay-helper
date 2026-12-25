@@ -1151,7 +1151,7 @@ class MapDetector:
                 ):
                     y -= scale_size(10)
                     x += scale_size(13)
-                    name = self._tr("drawing.rooftop", name=name)
+                    name = f"↑{name}"
                 elif (
                     construct.pos_index in (757, 2757)
                     if self.info.categories
@@ -1159,7 +1159,7 @@ class MapDetector:
                 ):
                     y += scale_size(10)
                     x -= scale_size(13)
-                    name = self._tr("drawing.basement", name=name)
+                    name = f"↓{name}"
                 else:
                     y += scale_size(15)
                     boss_icon = self.info.categories.boss_icons.get(ctype) if self.info.categories else None

@@ -49,8 +49,6 @@ drawing:
   unknown_boss: 未知BOSS
   day_boss: "Day{day} {name}"
   extra_boss: "额外Boss:{name}"
-  rooftop: "楼顶:{name}"
-  basement: "地下室:{name}"
   flask: 血瓶
   merchant_village: 商人村
   demon_merchant: 恶魔商人
